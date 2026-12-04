@@ -13,6 +13,20 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
 - Computador: `W A S D` ou as setas para dirigir, `R` para desvirar o carro.
 - Celular e tablet: o direcional na tela dirige, e o botão "🔄 Desvirar" desvira o carro.
 
+## Etapa 2: combate
+
+- **Vida e batidas:** cada carro tem vida (a Lanora tem 80). Batida lenta quase não tira vida; a forte tira bastante.
+- **Itens:** caixas pela cidade com metralhadora, foguetes (2 tiros), minas, aríete de espinhos, nitro e escudo, mais a chave de boca, que conserta 45 de vida. Tem uma chave fixa na frente da Loja do Motociclista.
+- **Fumaça de queimada:** fecha em 5 etapas. Fora dela o carro perde vida, e o escudo não protege.
+- **Partidas:**
+  - Com 2 ou mais jogadores é batalha: contagem, o último carro inteiro vence, e quem é eliminado assiste os outros.
+  - Sozinho é modo treino, e o carro renasce.
+- **Água:** cair no rio ou no lago elimina o carro.
+- **Placar:** a lista de jogadores mostra "Vitórias" e "Destruições".
+- **Usar a arma:**
+  - Computador: `F` ou clique.
+  - Celular: botão **USAR**.
+
 ## Como abrir e testar
 
 1. Instale o **Roblox Studio**, que é gratuito: https://create.roblox.com
@@ -33,7 +47,9 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
 | ReplicatedStorage > Config | `src/Config.lua` | Escala (1 m = 3,5 studs), gravidade e números do carro |
 | ReplicatedStorage > MapData | `src/MapData.lua` | Dados do mapa exportados do jogo original |
 | ServerScriptService > MapBuilder | `src/MapBuilder.server.lua` | Monta a cidade quando o servidor liga |
-| ServerScriptService > CarService | `src/CarService.server.lua` | Cria o carro de cada jogador e senta o avatar |
-| StarterPlayerScripts > CarClient | `src/CarClient.client.lua` | Física arcade do carro, rodas, velocímetro e botão de desvirar |
+| ServerScriptService > Carros | `src/Carros.lua` | Monta o carro conversível, senta o avatar e mostra escudo, espinhos e nitro |
+| ServerScriptService > GameService | `src/GameService.server.lua` | Regras: vida, batidas, armas, itens, fumaça e partidas |
+| StarterPlayerScripts > CarClient | `src/CarClient.client.lua` | Física arcade do carro, batidas, rodas, velocímetro e botão de desvirar |
+| StarterPlayerScripts > HudClient | `src/HudClient.client.lua` | Painel: vida, arma, botão de usar, fumaça, placar e modo espectador |
 
 O arquivo `.rbxlx` é gerado a partir desses arquivos com o Rojo: `rojo build default.project.json -o MocajubaMortal.rbxlx`.

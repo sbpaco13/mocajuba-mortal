@@ -4,23 +4,41 @@
     "$className": "DataModel",
     "Workspace": {
       "$className": "Workspace",
-      "$properties": { "StreamingEnabled": true }
+      "$properties": {
+        "StreamingEnabled": true
+      }
     },
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
-      "Config": { "$path": "src/Config.lua" },
-      "MapData": { "$path": "src/MapData.lua" }
+      "Config": {
+        "$path": "src/Config.lua"
+      },
+      "MapData": {
+        "$path": "src/MapData.lua"
+      }
     },
     "ServerScriptService": {
       "$className": "ServerScriptService",
-      "MapBuilder": { "$path": "src/MapBuilder.server.lua" },
-      "CarService": { "$path": "src/CarService.server.lua" }
+      "MapBuilder": {
+        "$path": "src/MapBuilder.server.lua"
+      },
+      "Carros": {
+        "$path": "src/Carros.lua"
+      },
+      "GameService": {
+        "$path": "src/GameService.server.lua"
+      }
     },
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "CarClient": { "$path": "src/CarClient.client.lua" }
+        "CarClient": {
+          "$path": "src/CarClient.client.lua"
+        },
+        "HudClient": {
+          "$path": "src/HudClient.client.lua"
+        }
       }
     }
   }

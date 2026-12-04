@@ -1,5 +1,4 @@
--- Mocajuba Mortal (Roblox) — cria o carro de cada jogador, senta o avatar no volante e entrega a física para ele
-local Players = game:GetService("Players")
+-- Mocajuba Mortal (Roblox) — módulo dos carros: monta o carro, senta o avatar, entrega a física ao jogador e mostra os efeitos (escudo, espinhos, nitro)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
@@ -182,41 +181,86 @@ local function montarCarro(cor)
 	return modelo, chassi, banco
 end
 
-local function longeDosOutros(sp)
-	for _, m in pairs(carros) do
-		if m.PrimaryPart and (m.PrimaryPart.Position - Vector3.new(sp[1] * S, 0, sp[2] * S)).Magnitude < 60 * S then
-			return false
-		end
+
+local Carros = {}
+Carros.pasta = pastaCarros
+Carros.lista = carros
+
+-- camarote dos eliminados: plataforma invisível bem alta, longe da cidade
+local camarote = Instance.new("Part")
+camarote.Name = "Camarote"
+camarote.Anchored = true
+camarote.Size = Vector3.new(80, 2, 80)
+camarote.CFrame = CFrame.new(0, 900, -4000)
+camarote.Transparency = 1
+camarote.Parent = workspace
+
+function Carros.de(player)
+	local m = carros[player]
+	if m and m.Parent then
+		return m
 	end
-	return true
+	return nil
 end
 
-local function escolherNascimento()
-	local lista = M.spawns
-	for _ = 1, 40 do
-		local sp = lista[math.random(1, #lista)]
-		if longeDosOutros(sp) then
-			return sp
-		end
-	end
-	return lista[math.random(1, #lista)]
-end
-
-local function removerCarro(player)
+function Carros.remover(player)
 	local m = carros[player]
 	if m then
-		m:Destroy()
 		carros[player] = nil
+		m:Destroy()
 	end
 end
 
-local function darCarro(player, character)
-	removerCarro(player)
-	if not workspace:GetAttribute("MapaPronto") then
-		workspace:GetAttributeChangedSignal("MapaPronto"):Wait()
+-- pontos de nascimento: longe dos outros carros e, se houver zona, dentro dela
+function Carros.escolherNascimento(dentroZona)
+	local lista = M.spawns
+	local melhor, melhorD = nil, -1
+	for _ = 1, 60 do
+		local sp = lista[math.random(1, #lista)]
+		if not dentroZona or dentroZona(sp[1], sp[2]) then
+			local d = math.huge
+			for _, m in pairs(carros) do
+				if m.PrimaryPart then
+					d = math.min(d, (m.PrimaryPart.Position - Vector3.new(sp[1] * S, 0, sp[2] * S)).Magnitude)
+				end
+			end
+			if d > 60 * S then
+				return sp
+			end
+			if d > melhorD then
+				melhor, melhorD = sp, d
+			end
+		end
 	end
-	local humanoid = character:WaitForChild("Humanoid")
-	local hrp = character:WaitForChild("HumanoidRootPart")
+	return melhor or lista[math.random(1, #lista)]
+end
+
+function Carros.mandarParaCamarote(player)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+	if hum and hrp then
+		hum.Sit = false
+		task.defer(function()
+			if hrp.Parent then
+				hrp.CFrame = camarote.CFrame + Vector3.new(math.random(-30, 30), 6, math.random(-30, 30))
+			end
+		end)
+	end
+end
+
+-- cria o carro do jogador num ponto de nascimento; travado = fica parado até a largada
+function Carros.criar(player, sp, travado)
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	Carros.remover(player)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp or humanoid.Health <= 0 then
+		return nil
+	end
 	for _, d in ipairs(character:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.Massless = true
@@ -229,11 +273,20 @@ local function darCarro(player, character)
 	local modelo, chassi, banco = montarCarro(cor)
 	modelo.Name = "Carro_" .. player.Name
 	modelo:SetAttribute("Dono", player.UserId)
+	modelo:SetAttribute("NomeJogador", player.DisplayName)
 	modelo:SetAttribute("NomeCarro", C.nome)
-	local sp = escolherNascimento()
+	modelo:SetAttribute("Vida", C.vida)
+	modelo:SetAttribute("VidaMax", C.vida)
+	modelo:SetAttribute("Massa", C.massa)
+	modelo:SetAttribute("Arma", "")
+	modelo:SetAttribute("ArmaTempo", 0)
+	modelo:SetAttribute("Municao", 0)
+	modelo:SetAttribute("Espinhos", 0)
+	modelo:SetAttribute("Nitro", 0)
+	modelo:SetAttribute("Escudo", 0)
 	local pos = Vector3.new(sp[1] * S, ALTURA_CHASSI + 1, sp[2] * S)
 	modelo:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(sp[3], 0, sp[4])))
-	chassi.Anchored = true   -- espera o chão em volta chegar no aparelho do jogador antes de soltar o carro
+	chassi.Anchored = true
 	modelo.Parent = pastaCarros
 	carros[player] = modelo
 	pcall(function()
@@ -243,42 +296,93 @@ local function darCarro(player, character)
 	hrp.CFrame = banco.CFrame + Vector3.new(0, 3, 0)
 	task.wait(0.1)
 	banco:Sit(humanoid)
-	task.wait(1)
-	if not modelo.Parent then
-		return
-	end
-	chassi.Anchored = false
-	chassi:SetNetworkOwner(player)
-
-	-- se o avatar sair do banco, volta a sentar
 	banco:GetPropertyChangedSignal("Occupant"):Connect(function()
-		if banco.Occupant == nil and modelo.Parent and humanoid.Health > 0 then
+		if banco.Occupant == nil and modelo.Parent and humanoid.Health > 0 and not modelo:GetAttribute("Morto") then
 			task.wait(0.3)
-			if modelo.Parent and banco.Occupant == nil then
+			if modelo.Parent and banco.Occupant == nil and not modelo:GetAttribute("Morto") then
 				banco:Sit(humanoid)
-				chassi:SetNetworkOwner(player)
+				if not chassi.Anchored then
+					chassi:SetNetworkOwner(player)
+				end
 			end
 		end
 	end)
-	humanoid.Died:Connect(function()
-		removerCarro(player)
-	end)
+	task.wait(1)
+	if modelo.Parent and not travado then
+		Carros.soltar(modelo, player)
+	end
+	return modelo
 end
 
-Players.PlayerAdded:Connect(function(player)
-	player.CharacterAdded:Connect(function(character)
-		darCarro(player, character)
-	end)
-	if player.Character then
-		task.spawn(darCarro, player, player.Character)
-	end
-end)
-for _, player in ipairs(Players:GetPlayers()) do
-	player.CharacterAdded:Connect(function(character)
-		darCarro(player, character)
-	end)
-	if player.Character then
-		task.spawn(darCarro, player, player.Character)
+function Carros.soltar(modelo, player)
+	local chassi = modelo:FindFirstChild("Chassi")
+	if chassi and chassi.Anchored then
+		chassi.Anchored = false
+		chassi:SetNetworkOwner(player)
 	end
 end
-Players.PlayerRemoving:Connect(removerCarro)
+
+---------------------------------------------------------------- efeitos visuais dos poderes
+local function pecaEfeito(modelo, nome, tamanho, cfLocal, cor, material, extra)
+	local chassi = modelo.PrimaryPart
+	local p = Instance.new("Part")
+	p.Name = nome
+	p.Size = tamanho
+	p.CFrame = chassi.CFrame * cfLocal
+	p.Color = cor
+	p.Material = material
+	p.Massless = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CastShadow = false
+	if extra then
+		for k, v in pairs(extra) do
+			p[k] = v
+		end
+	end
+	p.Parent = modelo
+	solda(chassi, p)
+	return p
+end
+
+function Carros.efeito(modelo, tipo, ligado)
+	local nome = "Efeito_" .. tipo
+	local existente = modelo:FindFirstChild(nome)
+	if not ligado then
+		if existente then
+			existente:Destroy()
+		end
+		return
+	end
+	if existente or not modelo.PrimaryPart then
+		return
+	end
+	local grupo = Instance.new("Model")
+	grupo.Name = nome
+	grupo.Parent = modelo
+	if tipo == "escudo" then
+		local b = pecaEfeito(modelo, "Bolha", Vector3.new(W * 1.5, W * 1.25, L * 1.15), CFrame.new(0, 1.2, 0), Color3.fromRGB(77, 255, 195), Enum.Material.ForceField, { Shape = Enum.PartType.Ball, Transparency = 0.2 })
+		b.Parent = grupo
+	elseif tipo == "espinhos" then
+		local aco = Color3.fromRGB(216, 221, 226)
+		local barra = pecaEfeito(modelo, "Barra", Vector3.new(W * 1.02, 0.5, 0.5), CFrame.new(0, 0.3, -L / 2 - 0.3), Color3.fromRGB(60, 62, 66), Enum.Material.DiamondPlate)
+		barra.Parent = grupo
+		for k = -2, 2 do
+			local ponta = pecaEfeito(modelo, "Espinho", Vector3.new(0.5, 0.5, 1.6), CFrame.new(k * W * 0.2, 0.3, -L / 2 - 1.2) * CFrame.Angles(0, 0, math.rad(45)), aco, Enum.Material.Metal)
+			ponta.Parent = grupo
+		end
+	elseif tipo == "nitro" then
+		for _, sx in ipairs({ -1, 1 }) do
+			local cano = pecaEfeito(modelo, "Escape", Vector3.new(0.5, 0.5, 0.6), CFrame.new(sx * W * 0.25, -0.2, L / 2 + 0.3), Color3.fromRGB(40, 40, 44), Enum.Material.Metal)
+			cano.Parent = grupo
+			local fogo = Instance.new("Fire")
+			fogo.Size = 4
+			fogo.Heat = 0
+			fogo.Color = Color3.fromRGB(63, 169, 255)
+			fogo.SecondaryColor = Color3.fromRGB(255, 255, 255)
+			fogo.Parent = cano
+		end
+	end
+end
+
+return Carros

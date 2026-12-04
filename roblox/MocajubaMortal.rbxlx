@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R2 · etapa 1 (protótipo)"
+Config.VERSAO = "R3 · etapa 2 (combate)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -31,6 +31,8 @@ Config.CARRO = {
 	freio = 38,           -- m/s²
 	curva = 2.45,         -- rad/s na velocidade ideal
 	aderencia = 9,        -- quanto o carro "segura" a derrapagem (maior = menos derrapa)
+	vida = 80,            -- a Lanora é a mais rápida e a mais frágil
+	massa = 1.0,          -- peso relativo usado no dano das batidas
 }
 
 -- cores possíveis dos carros dos jogadores (sorteadas na entrada)
@@ -43,6 +45,32 @@ Config.CORES = {
 	Color3.fromRGB(150, 80, 190),
 	Color3.fromRGB(240, 240, 236),
 	Color3.fromRGB(40, 40, 44),
+}
+
+-- itens espalhados pela cidade (mesmos do jogo do navegador)
+Config.ITENS = {
+	metralhadora = { nome = "Metralhadora", icone = "🔫", cor = Color3.fromRGB(255, 204, 51), tempo = 20 },
+	foguete = { nome = "Foguetes", icone = "🚀", cor = Color3.fromRGB(255, 85, 51), tempo = 20, municao = 2 },
+	minas = { nome = "Minas", icone = "💣", cor = Color3.fromRGB(255, 42, 122), tempo = 20, municao = 3 },
+	espinhos = { nome = "Aríete de espinhos", icone = "⚔️", cor = Color3.fromRGB(216, 221, 226), tempo = 9 },
+	nitro = { nome = "Nitro", icone = "🔥", cor = Color3.fromRGB(63, 169, 255), tempo = 5 },
+	escudo = { nome = "Escudo", icone = "🛡️", cor = Color3.fromRGB(77, 255, 195), tempo = 12 },
+	reparo = { nome = "Kit de reparo", icone = "🔧", cor = Color3.fromRGB(68, 221, 85), cura = 45 },
+}
+Config.SORTEIO_ITENS = { "metralhadora", "metralhadora", "foguete", "foguete", "minas", "espinhos", "espinhos", "nitro", "escudo", "reparo", "reparo" }
+Config.QTD_ITENS = 32
+
+-- dano das armas (em pontos de vida) e alcance (em metros)
+Config.DANO = {
+	bala = 4.2,           -- metralhadora: 10 tiros por segundo
+	foguete = 28, raioFoguete = 6.5,
+	mina = 48, raioMina = 6.5, gatilhoMina = 2.8,
+}
+
+-- zona de fumaça de queimada: {espera, fechamento, raio final (m)} de cada etapa; vida por segundo fora da zona
+Config.ZONA = {
+	etapas = { { 40, 35, 330 }, { 30, 30, 190 }, { 25, 25, 105 }, { 20, 20, 50 }, { 15, 20, 0 } },
+	dps = { 2, 4, 7, 12, 20 },
 }
 
 return Config
@@ -62,12 +90,10 @@ return [==[{"sh":[[-33,-800],[-24,-754],[-25,-741],[-29,-733],[-35,-721],[-40,-7
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="4">
+    <Item class="ModuleScript" referent="4">
       <Properties>
-        <string name="Name">CarService</string>
-        <token name="RunContext">0</token>
-        <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — cria o carro de cada jogador, senta o avatar no volante e entrega a física para ele
-local Players = game:GetService("Players")
+        <string name="Name">Carros</string>
+        <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — módulo dos carros: monta o carro, senta o avatar, entrega a física ao jogador e mostra os efeitos (escudo, espinhos, nitro)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
@@ -250,41 +276,86 @@ local function montarCarro(cor)
 	return modelo, chassi, banco
 end
 
-local function longeDosOutros(sp)
-	for _, m in pairs(carros) do
-		if m.PrimaryPart and (m.PrimaryPart.Position - Vector3.new(sp[1] * S, 0, sp[2] * S)).Magnitude < 60 * S then
-			return false
-		end
+
+local Carros = {}
+Carros.pasta = pastaCarros
+Carros.lista = carros
+
+-- camarote dos eliminados: plataforma invisível bem alta, longe da cidade
+local camarote = Instance.new("Part")
+camarote.Name = "Camarote"
+camarote.Anchored = true
+camarote.Size = Vector3.new(80, 2, 80)
+camarote.CFrame = CFrame.new(0, 900, -4000)
+camarote.Transparency = 1
+camarote.Parent = workspace
+
+function Carros.de(player)
+	local m = carros[player]
+	if m and m.Parent then
+		return m
 	end
-	return true
+	return nil
 end
 
-local function escolherNascimento()
-	local lista = M.spawns
-	for _ = 1, 40 do
-		local sp = lista[math.random(1, #lista)]
-		if longeDosOutros(sp) then
-			return sp
-		end
-	end
-	return lista[math.random(1, #lista)]
-end
-
-local function removerCarro(player)
+function Carros.remover(player)
 	local m = carros[player]
 	if m then
-		m:Destroy()
 		carros[player] = nil
+		m:Destroy()
 	end
 end
 
-local function darCarro(player, character)
-	removerCarro(player)
-	if not workspace:GetAttribute("MapaPronto") then
-		workspace:GetAttributeChangedSignal("MapaPronto"):Wait()
+-- pontos de nascimento: longe dos outros carros e, se houver zona, dentro dela
+function Carros.escolherNascimento(dentroZona)
+	local lista = M.spawns
+	local melhor, melhorD = nil, -1
+	for _ = 1, 60 do
+		local sp = lista[math.random(1, #lista)]
+		if not dentroZona or dentroZona(sp[1], sp[2]) then
+			local d = math.huge
+			for _, m in pairs(carros) do
+				if m.PrimaryPart then
+					d = math.min(d, (m.PrimaryPart.Position - Vector3.new(sp[1] * S, 0, sp[2] * S)).Magnitude)
+				end
+			end
+			if d > 60 * S then
+				return sp
+			end
+			if d > melhorD then
+				melhor, melhorD = sp, d
+			end
+		end
 	end
-	local humanoid = character:WaitForChild("Humanoid")
-	local hrp = character:WaitForChild("HumanoidRootPart")
+	return melhor or lista[math.random(1, #lista)]
+end
+
+function Carros.mandarParaCamarote(player)
+	local ch = player.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	local hrp = ch and ch:FindFirstChild("HumanoidRootPart")
+	if hum and hrp then
+		hum.Sit = false
+		task.defer(function()
+			if hrp.Parent then
+				hrp.CFrame = camarote.CFrame + Vector3.new(math.random(-30, 30), 6, math.random(-30, 30))
+			end
+		end)
+	end
+end
+
+-- cria o carro do jogador num ponto de nascimento; travado = fica parado até a largada
+function Carros.criar(player, sp, travado)
+	local character = player.Character
+	if not character then
+		return nil
+	end
+	Carros.remover(player)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not hrp or humanoid.Health <= 0 then
+		return nil
+	end
 	for _, d in ipairs(character:GetDescendants()) do
 		if d:IsA("BasePart") then
 			d.Massless = true
@@ -297,11 +368,20 @@ local function darCarro(player, character)
 	local modelo, chassi, banco = montarCarro(cor)
 	modelo.Name = "Carro_" .. player.Name
 	modelo:SetAttribute("Dono", player.UserId)
+	modelo:SetAttribute("NomeJogador", player.DisplayName)
 	modelo:SetAttribute("NomeCarro", C.nome)
-	local sp = escolherNascimento()
+	modelo:SetAttribute("Vida", C.vida)
+	modelo:SetAttribute("VidaMax", C.vida)
+	modelo:SetAttribute("Massa", C.massa)
+	modelo:SetAttribute("Arma", "")
+	modelo:SetAttribute("ArmaTempo", 0)
+	modelo:SetAttribute("Municao", 0)
+	modelo:SetAttribute("Espinhos", 0)
+	modelo:SetAttribute("Nitro", 0)
+	modelo:SetAttribute("Escudo", 0)
 	local pos = Vector3.new(sp[1] * S, ALTURA_CHASSI + 1, sp[2] * S)
 	modelo:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(sp[3], 0, sp[4])))
-	chassi.Anchored = true   -- espera o chão em volta chegar no aparelho do jogador antes de soltar o carro
+	chassi.Anchored = true
 	modelo.Parent = pastaCarros
 	carros[player] = modelo
 	pcall(function()
@@ -311,49 +391,1046 @@ local function darCarro(player, character)
 	hrp.CFrame = banco.CFrame + Vector3.new(0, 3, 0)
 	task.wait(0.1)
 	banco:Sit(humanoid)
-	task.wait(1)
-	if not modelo.Parent then
-		return
-	end
-	chassi.Anchored = false
-	chassi:SetNetworkOwner(player)
-
-	-- se o avatar sair do banco, volta a sentar
 	banco:GetPropertyChangedSignal("Occupant"):Connect(function()
-		if banco.Occupant == nil and modelo.Parent and humanoid.Health > 0 then
+		if banco.Occupant == nil and modelo.Parent and humanoid.Health > 0 and not modelo:GetAttribute("Morto") then
 			task.wait(0.3)
-			if modelo.Parent and banco.Occupant == nil then
+			if modelo.Parent and banco.Occupant == nil and not modelo:GetAttribute("Morto") then
 				banco:Sit(humanoid)
-				chassi:SetNetworkOwner(player)
+				if not chassi.Anchored then
+					chassi:SetNetworkOwner(player)
+				end
 			end
 		end
 	end)
-	humanoid.Died:Connect(function()
-		removerCarro(player)
-	end)
+	task.wait(1)
+	if modelo.Parent and not travado then
+		Carros.soltar(modelo, player)
+	end
+	return modelo
 end
 
-Players.PlayerAdded:Connect(function(player)
-	player.CharacterAdded:Connect(function(character)
-		darCarro(player, character)
-	end)
-	if player.Character then
-		task.spawn(darCarro, player, player.Character)
-	end
-end)
-for _, player in ipairs(Players:GetPlayers()) do
-	player.CharacterAdded:Connect(function(character)
-		darCarro(player, character)
-	end)
-	if player.Character then
-		task.spawn(darCarro, player, player.Character)
+function Carros.soltar(modelo, player)
+	local chassi = modelo:FindFirstChild("Chassi")
+	if chassi and chassi.Anchored then
+		chassi.Anchored = false
+		chassi:SetNetworkOwner(player)
 	end
 end
-Players.PlayerRemoving:Connect(removerCarro)
+
+---------------------------------------------------------------- efeitos visuais dos poderes
+local function pecaEfeito(modelo, nome, tamanho, cfLocal, cor, material, extra)
+	local chassi = modelo.PrimaryPart
+	local p = Instance.new("Part")
+	p.Name = nome
+	p.Size = tamanho
+	p.CFrame = chassi.CFrame * cfLocal
+	p.Color = cor
+	p.Material = material
+	p.Massless = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CastShadow = false
+	if extra then
+		for k, v in pairs(extra) do
+			p[k] = v
+		end
+	end
+	p.Parent = modelo
+	solda(chassi, p)
+	return p
+end
+
+function Carros.efeito(modelo, tipo, ligado)
+	local nome = "Efeito_" .. tipo
+	local existente = modelo:FindFirstChild(nome)
+	if not ligado then
+		if existente then
+			existente:Destroy()
+		end
+		return
+	end
+	if existente or not modelo.PrimaryPart then
+		return
+	end
+	local grupo = Instance.new("Model")
+	grupo.Name = nome
+	grupo.Parent = modelo
+	if tipo == "escudo" then
+		local b = pecaEfeito(modelo, "Bolha", Vector3.new(W * 1.5, W * 1.25, L * 1.15), CFrame.new(0, 1.2, 0), Color3.fromRGB(77, 255, 195), Enum.Material.ForceField, { Shape = Enum.PartType.Ball, Transparency = 0.2 })
+		b.Parent = grupo
+	elseif tipo == "espinhos" then
+		local aco = Color3.fromRGB(216, 221, 226)
+		local barra = pecaEfeito(modelo, "Barra", Vector3.new(W * 1.02, 0.5, 0.5), CFrame.new(0, 0.3, -L / 2 - 0.3), Color3.fromRGB(60, 62, 66), Enum.Material.DiamondPlate)
+		barra.Parent = grupo
+		for k = -2, 2 do
+			local ponta = pecaEfeito(modelo, "Espinho", Vector3.new(0.5, 0.5, 1.6), CFrame.new(k * W * 0.2, 0.3, -L / 2 - 1.2) * CFrame.Angles(0, 0, math.rad(45)), aco, Enum.Material.Metal)
+			ponta.Parent = grupo
+		end
+	elseif tipo == "nitro" then
+		for _, sx in ipairs({ -1, 1 }) do
+			local cano = pecaEfeito(modelo, "Escape", Vector3.new(0.5, 0.5, 0.6), CFrame.new(sx * W * 0.25, -0.2, L / 2 + 0.3), Color3.fromRGB(40, 40, 44), Enum.Material.Metal)
+			cano.Parent = grupo
+			local fogo = Instance.new("Fire")
+			fogo.Size = 4
+			fogo.Heat = 0
+			fogo.Color = Color3.fromRGB(63, 169, 255)
+			fogo.SecondaryColor = Color3.fromRGB(255, 255, 255)
+			fogo.Parent = cano
+		end
+	end
+end
+
+return Carros
 ]]></string>
       </Properties>
     </Item>
     <Item class="Script" referent="5">
+      <Properties>
+        <string name="Name">GameService</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — regras da partida: vida, batidas, armas, itens, zona de fumaça e rodadas
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local Debris = game:GetService("Debris")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
+local Carros = require(script.Parent:WaitForChild("Carros"))
+local S = Config.S
+local C = Config.CARRO
+
+---------------------------------------------------------------- canais de comunicação com os jogadores
+local pastaRemotos = Instance.new("Folder")
+pastaRemotos.Name = "Remotos"
+local function remoto(nome)
+	local r = Instance.new("RemoteEvent")
+	r.Name = nome
+	r.Parent = pastaRemotos
+	return r
+end
+local rAtirar = remoto("Atirar")       -- jogador → servidor: apertou/soltou o botão de usar a arma
+local rBatida = remoto("Batida")       -- jogador → servidor: o próprio carro bateu (ou caiu na água)
+local rFeed = remoto("Feed")           -- servidor → todos: quem destruiu quem
+local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande no meio da tela
+local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
+local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
+pastaRemotos.Parent = ReplicatedStorage
+
+local zona = Instance.new("Folder")
+zona.Name = "Zona"
+zona:SetAttribute("Ativa", false)
+zona.Parent = workspace
+local pastaArmas = Instance.new("Folder")
+pastaArmas.Name = "Armas"
+pastaArmas.Parent = workspace
+local pastaItens = Instance.new("Folder")
+pastaItens.Name = "Itens"
+pastaItens.Parent = workspace
+
+workspace:SetAttribute("Estado", "espera")
+workspace:SetAttribute("Modo", "treino")
+workspace:SetAttribute("Vivos", 0)
+
+local function definirEstado(e)
+	workspace:SetAttribute("Estado", e)
+end
+local function estado()
+	return workspace:GetAttribute("Estado")
+end
+
+---------------------------------------------------------------- utilidades
+local function donoDe(m)
+	return Players:GetPlayerByUserId(m:GetAttribute("Dono") or 0)
+end
+local function nomeDe(m)
+	return m:GetAttribute("NomeJogador") or "?"
+end
+local function vivo(m)
+	return m and m.Parent and m.PrimaryPart and not m:GetAttribute("Morto")
+end
+local function carrosVivos()
+	local t = {}
+	for _, m in pairs(Carros.lista) do
+		if vivo(m) then
+			table.insert(t, m)
+		end
+	end
+	return t
+end
+local function carroDaPeca(p)
+	while p and p.Parent do
+		if p.Parent == Carros.pasta then
+			return p
+		end
+		p = p.Parent
+	end
+	return nil
+end
+local function chao(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+-- placar do Roblox (aparece na lista de jogadores)
+local function placar(player)
+	local ls = Instance.new("Folder")
+	ls.Name = "leaderstats"
+	local v = Instance.new("IntValue")
+	v.Name = "Vitórias"
+	v.Parent = ls
+	local d = Instance.new("IntValue")
+	d.Name = "Destruições"
+	d.Parent = ls
+	ls.Parent = player
+end
+local function somarPlacar(player, campo)
+	local ls = player and player:FindFirstChild("leaderstats")
+	local v = ls and ls:FindFirstChild(campo)
+	if v then
+		v.Value += 1
+	end
+end
+
+---------------------------------------------------------------- zona de fumaça
+local Z = { ativa = false, t = 0, x = 0, z = 0, R0 = 1000, k = 1, r = 1e9, prox = 1e9, etapa = 1, fase = "espera", resta = 0 }
+local function centroZona()
+	local xs0, xs1, zs0, zs1 = math.huge, -math.huge, math.huge, -math.huge
+	for _, sp in ipairs(M.spawns) do
+		xs0, xs1 = math.min(xs0, sp[1]), math.max(xs1, sp[1])
+		zs0, zs1 = math.min(zs0, sp[2]), math.max(zs1, sp[2])
+	end
+	local mx, mz = (xs0 + xs1) / 2, (zs0 + zs1) / 2
+	local perto = {}
+	for _, sp in ipairs(M.spawns) do
+		if math.sqrt((sp[1] - mx) ^ 2 + (sp[2] - mz) ^ 2) < 200 then
+			table.insert(perto, sp)
+		end
+	end
+	local sp = (#perto > 0 and perto or M.spawns)[math.random(1, #perto > 0 and #perto or #M.spawns)]
+	return sp[1], sp[2]
+end
+local function iniciarZona(n)
+	local cx, cz = centroZona()
+	local b = M.b
+	local R0 = 0
+	for _, q in ipairs({ { b.x0, b.z0 }, { b.x1, b.z0 }, { b.x0, b.z1 }, { b.x1, b.z1 } }) do
+		R0 = math.max(R0, math.sqrt((q[1] - cx) ^ 2 + (q[2] - cz) ^ 2))
+	end
+	Z.ativa, Z.t, Z.x, Z.z, Z.R0 = true, 0, cx, cz, R0 + 20
+	Z.k = (n <= 3 and n > 1) and 0.7 or (n <= 5 and n > 1) and 0.85 or 1   -- com poucos carros a fumaça fecha mais rápido
+	Z.r, Z.prox, Z.etapa, Z.fase, Z.resta = Z.R0, Config.ZONA.etapas[1][3], 1, "espera", Config.ZONA.etapas[1][1] * Z.k
+	Z.faseAnt, Z.etapaAnt, Z.danoT = "", 0, 0
+end
+local function dentroZona(x, z, margem)
+	if not Z.ativa then
+		return true
+	end
+	return math.sqrt((x - Z.x) ^ 2 + (z - Z.z) ^ 2) < math.max(15, math.min(Z.r, Z.prox) - (margem or 8))
+end
+local function calcularZona()
+	local t, pr = Z.t, Z.R0
+	for i, e in ipairs(Config.ZONA.etapas) do
+		local w, sd, R = e[1] * Z.k, e[2] * Z.k, e[3]
+		if t < w then
+			Z.r, Z.etapa, Z.fase, Z.resta, Z.prox = pr, i, "espera", w - t, R
+			return
+		end
+		t -= w
+		if t < sd then
+			local u = t / sd
+			Z.r, Z.etapa, Z.fase, Z.resta, Z.prox = pr + (R - pr) * (u * u * (3 - 2 * u)), i, "fechando", sd - t, R
+			return
+		end
+		t -= sd
+		pr = R
+	end
+	Z.r, Z.etapa, Z.fase, Z.resta, Z.prox = 0, #Config.ZONA.etapas, "total", 0, 0
+end
+local function publicarZona()
+	zona:SetAttribute("Ativa", Z.ativa)
+	zona:SetAttribute("X", Z.x)
+	zona:SetAttribute("Z", Z.z)
+	zona:SetAttribute("Raio", Z.r)
+	zona:SetAttribute("Proximo", Z.prox)
+	zona:SetAttribute("Fase", Z.fase)
+	zona:SetAttribute("Restante", Z.resta)
+end
+
+---------------------------------------------------------------- vida, dano e destruição
+local ultimoGolpe = {}   -- [carro] = { autor, causa, t }
+local ICONE = { zona = "🔥", batida = "💥", metralhadora = "🔫", foguete = "🚀", mina = "💣", rio = "🌊", lago = "🌊" }
+local morrer
+
+local function dano(m, valor, autor, causa)
+	if not vivo(m) or estado() ~= "jogo" or valor <= 0 then
+		return
+	end
+	if causa ~= "zona" and (m:GetAttribute("Escudo") or 0) > 0 then
+		return
+	end
+	if autor and autor ~= m then
+		ultimoGolpe[m] = { autor = autor, causa = causa, t = os.clock() }
+	end
+	local v = (m:GetAttribute("Vida") or 0) - valor
+	m:SetAttribute("Vida", math.max(0, v))
+	m:SetAttribute("Golpe", os.clock())
+	if v <= 0 then
+		morrer(m, causa)
+	end
+end
+
+local function explosao(pos, raioM, valor, autor, causa)
+	local e = Instance.new("Explosion")
+	e.Position = pos
+	e.BlastRadius = raioM * S * 0.8
+	e.BlastPressure = 0
+	e.DestroyJointRadiusPercent = 0
+	e.ExplosionType = Enum.ExplosionType.NoCraters
+	e.Parent = workspace
+	for _, m in ipairs(carrosVivos()) do
+		local d = chao(m.PrimaryPart.Position - pos)
+		local dist = d.Magnitude / S
+		if dist < raioM then
+			local k = 1 - dist / raioM
+			dano(m, valor * k ^ 0.6, autor, causa)
+			local dono = donoDe(m)
+			if dono and vivo(m) then
+				local dir = dist > 0.1 and d.Unit or Vector3.new(0, 0, 1)
+				rEmpurrao:FireClient(dono, (dir * 18 * k + Vector3.new(0, 6 * k, 0)) * S / (m:GetAttribute("Massa") or 1))
+			end
+		end
+	end
+end
+
+local respawnar
+morrer = function(m, causa)
+	if m:GetAttribute("Morto") then
+		return
+	end
+	m:SetAttribute("Morto", true)
+	m:SetAttribute("Vida", 0)
+	local g = ultimoGolpe[m]
+	local matador = (g and os.clock() - g.t < 6) and g.autor or nil   -- quem acertou nos últimos 6 s leva a destruição
+	local causaFinal = (matador and g) and g.causa or causa
+	local nome = nomeDe(m)
+	if matador and matador ~= m then
+		rFeed:FireAllClients(("%s %s %s"):format(nomeDe(matador), ICONE[causaFinal] or "💥", nome))
+		somarPlacar(donoDe(matador), "Destruições")
+	else
+		local txt = causa == "zona" and "sumiu na fumaça 🔥" or causa == "rio" and "caiu no Tocantins 🌊" or causa == "lago" and "caiu no lago 🌊" or "bateu demais 💥"
+		rFeed:FireAllClients(nome .. " " .. txt)
+	end
+	local dono = donoDe(m)
+	if dono then
+		local porQuem = (matador and matador ~= m) and ("destruído por " .. nomeDe(matador)) or (causa == "zona" and "ficou na fumaça" or (causa == "rio" or causa == "lago") and "caiu na água" or "bateu demais")
+		rAviso:FireClient(dono, "💥 ELIMINADO", porQuem)
+	end
+	-- carcaça queimada: escurece, pega fogo e some depois de alguns segundos
+	local ch = m.PrimaryPart
+	explosao(ch.Position, 3, 0, nil, "batida")
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") and d.Transparency < 1 then
+			d.Color = d.Color:Lerp(Color3.fromRGB(25, 22, 20), 0.75)
+			if d.Material == Enum.Material.Neon then
+				d.Material = Enum.Material.SmoothPlastic
+			end
+		end
+	end
+	for tipo in pairs({ escudo = 1, espinhos = 1, nitro = 1 }) do
+		Carros.efeito(m, tipo, false)
+	end
+	local fogo = Instance.new("Fire")
+	fogo.Size = 9
+	fogo.Parent = ch
+	local fumaca = Instance.new("Smoke")
+	fumaca.Color = Color3.fromRGB(40, 36, 34)
+	fumaca.Size = 6
+	fumaca.RiseVelocity = 8
+	fumaca.Parent = ch
+	task.delay(3.5, function()
+		if dono and Carros.de(dono) == m then
+			if workspace:GetAttribute("Modo") == "treino" and estado() == "jogo" then
+				respawnar(dono)
+			else
+				Carros.remover(dono)
+				Carros.mandarParaCamarote(dono)
+			end
+		elseif m.Parent then
+			m:Destroy()
+		end
+	end)
+end
+
+respawnar = function(player)
+	if not player.Parent then
+		return
+	end
+	local sp = Carros.escolherNascimento(function(x, z)
+		return dentroZona(x, z, 20)
+	end)
+	task.spawn(Carros.criar, player, sp, false)
+end
+
+---------------------------------------------------------------- batidas e quedas na água (cada jogador avisa sobre o próprio carro)
+local ultimaBatida = {}
+local function suave(t)
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
+	local m = Carros.de(player)
+	if not vivo(m) or estado() ~= "jogo" then
+		return
+	end
+	if tipo == "agua" then
+		dano(m, 9999, nil, a == "lago" and "lago" or "rio")
+		return
+	end
+	if type(a) ~= "number" or type(b) ~= "number" or a ~= a or b ~= b then
+		return
+	end
+	local chave = tostring(player.UserId) .. "|" .. tostring(outro)
+	if ultimaBatida[chave] and os.clock() - ultimaBatida[chave] < 0.3 then
+		return
+	end
+	ultimaBatida[chave] = os.clock()
+	local massa = m:GetAttribute("Massa") or 1
+	local esp = (m:GetAttribute("Espinhos") or 0) > 0
+	if tipo == "carro" and typeof(outro) == "Instance" and outro.Parent == Carros.pasta and outro ~= m then
+		-- a = velocidade com que eu ia na direção do outro (m/s), b = velocidade relativa, c = quanto a minha frente apontava para ele
+		local atk = math.clamp(a, 0, 60)
+		local kv = suave((math.clamp(b, 0, 80) - 4) / 12)
+		local frente = math.clamp(type(c) == "number" and c or 0, 0, 1)
+		local noOutro = atk * kv * massa * (0.55 + 0.6 * frente) * (esp and 2.3 or 1)
+		local emMim = esp and 0 or atk * kv * massa * 0.18
+		if noOutro > 2.5 then
+			dano(outro, noOutro, m, "batida")
+		end
+		if emMim > 2.5 then
+			dano(m, emMim, nil, "batida")
+		end
+	elseif tipo == "parede" then
+		local dv = math.clamp(a, 0, 60)
+		local valor = dv * suave((dv - 4) / 12)
+		if valor > 2.5 then
+			dano(m, valor, nil, "batida")
+		end
+	end
+end)
+
+---------------------------------------------------------------- armas
+local segurando = {}     -- [player] = botão apertado
+local recarga = {}       -- [carro] = tempo até poder atirar de novo
+local foguetes = {}
+local minas = {}
+local lado = {}
+
+local function paramsTiro(atirador)
+	local p = RaycastParams.new()
+	p.FilterType = Enum.RaycastFilterType.Exclude
+	local lista = { atirador, pastaArmas, pastaItens }
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl.Character then
+			table.insert(lista, pl.Character)
+		end
+	end
+	p.FilterDescendantsInstances = lista
+	return p
+end
+
+local function rastro(a, b, cor, largura, vida)
+	local d = (b - a).Magnitude
+	if d < 0.1 then
+		return
+	end
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CastShadow = false
+	p.Material = Enum.Material.Neon
+	p.Color = cor
+	p.Size = Vector3.new(largura, largura, d)
+	p.CFrame = CFrame.lookAt((a + b) / 2, b)
+	p.Parent = pastaArmas
+	Debris:AddItem(p, vida)
+end
+
+local function tiroMetralhadora(m)
+	local ch = m.PrimaryPart
+	lado[m] = -(lado[m] or 1)
+	local cf = ch.CFrame
+	local origem = (cf * CFrame.new(lado[m] * 1.6, 1.4, -C.comprimento * S / 2 - 1)).Position
+	local dir = (cf * CFrame.Angles(0, (math.random() - 0.5) * 0.05, 0)).LookVector
+	dir = Vector3.new(dir.X, 0, dir.Z).Unit
+	local alcance = 90 * S
+	local res = workspace:Raycast(origem, dir * alcance, paramsTiro(m))
+	local fim = res and res.Position or (origem + dir * alcance)
+	rastro(origem, fim, Color3.fromRGB(255, 233, 160), 0.25, 0.06)
+	if res then
+		local alvo = carroDaPeca(res.Instance)
+		if alvo and alvo ~= m then
+			dano(alvo, Config.DANO.bala, m, "metralhadora")
+		end
+		local faisca = Instance.new("Part")
+		faisca.Anchored, faisca.CanCollide, faisca.CanQuery = true, false, false
+		faisca.Shape = Enum.PartType.Ball
+		faisca.Material = Enum.Material.Neon
+		faisca.Color = Color3.fromRGB(255, 210, 122)
+		faisca.Size = Vector3.new(1, 1, 1)
+		faisca.Position = res.Position
+		faisca.Parent = pastaArmas
+		Debris:AddItem(faisca, 0.07)
+	end
+end
+
+local function lancarFoguete(m)
+	local ch = m.PrimaryPart
+	local cf = ch.CFrame
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
+	local pos = (cf * CFrame.new(0, 1.8, -C.comprimento * S / 2 - 2)).Position
+	local p = Instance.new("Part")
+	p.Anchored, p.CanCollide, p.CanQuery = true, false, false
+	p.Size = Vector3.new(0.8, 0.8, 3.8)
+	p.Color = Color3.fromRGB(216, 216, 216)
+	p.Material = Enum.Material.Metal
+	p.CFrame = CFrame.lookAt(pos, pos + look)
+	local bico = Instance.new("Part")
+	bico.Anchored, bico.CanCollide, bico.CanQuery = true, false, false
+	bico.Size = Vector3.new(0.9, 0.9, 0.9)
+	bico.Color = Color3.fromRGB(255, 85, 51)
+	bico.Material = Enum.Material.Neon
+	bico.Shape = Enum.PartType.Ball
+	bico.Name = "Bico"
+	bico.CFrame = p.CFrame * CFrame.new(0, 0, -1.9)
+	bico.Parent = p
+	local fogo = Instance.new("Fire")
+	fogo.Size = 3
+	fogo.Heat = 0
+	fogo.Parent = p
+	local fumaca = Instance.new("Smoke")
+	fumaca.Size = 2
+	fumaca.Opacity = 0.25
+	fumaca.RiseVelocity = 1
+	fumaca.Color = Color3.fromRGB(184, 178, 170)
+	fumaca.Parent = p
+	p.Parent = pastaArmas
+	local vel = math.max(0, ch.AssemblyLinearVelocity:Dot(look))
+	table.insert(foguetes, { parte = p, pos = pos, ang = math.atan2(-look.X, -look.Z), vel = 70 * S + vel, vida = 2.6, dono = m })
+end
+
+local function soltarMina(m)
+	local ch = m.PrimaryPart
+	local cf = ch.CFrame
+	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
+	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * (3 + C.comprimento / 2) * S * 0.6
+	local corpo = Instance.new("Part")
+	corpo.Anchored, corpo.CanCollide, corpo.CanQuery = true, false, false
+	corpo.Shape = Enum.PartType.Cylinder
+	corpo.Size = Vector3.new(0.8, 3.4, 3.4)
+	corpo.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
+	corpo.Color = Color3.fromRGB(42, 42, 42)
+	corpo.Material = Enum.Material.Metal
+	local luz = Instance.new("Part")
+	luz.Anchored, luz.CanCollide, luz.CanQuery = true, false, false
+	luz.Shape = Enum.PartType.Ball
+	luz.Size = Vector3.new(0.7, 0.7, 0.7)
+	luz.Position = pos + Vector3.new(0, 0.55, 0)
+	luz.Color = Color3.fromRGB(255, 16, 48)
+	luz.Material = Enum.Material.Neon
+	luz.Name = "Luz"
+	luz.Parent = corpo
+	local pl = Instance.new("PointLight")
+	pl.Color = Color3.fromRGB(255, 30, 60)
+	pl.Range = 8
+	pl.Brightness = 2
+	pl.Parent = luz
+	corpo.Name = "Mina"
+	corpo.Parent = pastaArmas
+	table.insert(minas, { parte = corpo, pos = pos, dono = m, nasceu = os.clock() })
+end
+
+local function usarArma(player)
+	local m = Carros.de(player)
+	if not vivo(m) or estado() ~= "jogo" then
+		return
+	end
+	local arma = m:GetAttribute("Arma")
+	if arma == "" or (recarga[m] or 0) > 0 then
+		return
+	end
+	if arma == "foguete" then
+		recarga[m] = 0.9
+		lancarFoguete(m)
+	elseif arma == "minas" then
+		recarga[m] = 0.45
+		soltarMina(m)
+	else
+		return
+	end
+	local mun = (m:GetAttribute("Municao") or 0) - 1
+	m:SetAttribute("Municao", mun)
+	if mun <= 0 then
+		m:SetAttribute("Arma", "")
+		m:SetAttribute("ArmaTempo", 0)
+	end
+end
+
+rAtirar.OnServerEvent:Connect(function(player, apertado)
+	segurando[player] = apertado == true
+	if apertado == true then
+		usarArma(player)
+	end
+end)
+
+local function atualizarArmas(dt)
+	for player, m in pairs(Carros.lista) do
+		if vivo(m) and estado() == "jogo" then
+			recarga[m] = math.max(0, (recarga[m] or 0) - dt)
+			if m:GetAttribute("Arma") == "metralhadora" and segurando[player] and recarga[m] <= 0 then
+				recarga[m] = 0.1
+				tiroMetralhadora(m)
+			end
+		end
+	end
+	-- foguetes: voam reto com um leve teleguiado em quem estiver à frente
+	for i = #foguetes, 1, -1 do
+		local f = foguetes[i]
+		f.vida -= dt
+		local morreu = f.vida <= 0 or not f.parte.Parent
+		if not morreu then
+			local melhor, md = nil, math.huge
+			local fx, fz = -math.sin(f.ang), -math.cos(f.ang)
+			for _, m in ipairs(carrosVivos()) do
+				if m ~= f.dono then
+					local d = chao(m.PrimaryPart.Position - f.pos)
+					local ang = math.acos(math.clamp((d.X * fx + d.Z * fz) / math.max(d.Magnitude, 0.01), -1, 1))
+					if ang < 0.5 and d.Magnitude < md then
+						melhor, md = m, d.Magnitude
+					end
+				end
+			end
+			if melhor then
+				local d = chao(melhor.PrimaryPart.Position - f.pos)
+				local alvo = math.atan2(-d.X, -d.Z)
+				local da = (alvo - f.ang + math.pi) % (2 * math.pi) - math.pi
+				f.ang += math.clamp(da, -0.7 * dt, 0.7 * dt)
+			end
+			local dir = Vector3.new(-math.sin(f.ang), 0, -math.cos(f.ang))
+			local passo = dir * f.vel * dt
+			local res = workspace:Raycast(f.pos, passo, paramsTiro(f.dono))
+			if res then
+				explosao(res.Position, Config.DANO.raioFoguete, Config.DANO.foguete, f.dono, "foguete")
+				morreu = true
+			else
+				f.pos += passo
+				f.parte.CFrame = CFrame.lookAt(f.pos, f.pos + dir)
+				local bico = f.parte:FindFirstChild("Bico")
+				if bico then
+					bico.CFrame = f.parte.CFrame * CFrame.new(0, 0, -1.9)
+				end
+			end
+		end
+		if morreu then
+			if f.parte.Parent then
+				f.parte:Destroy()
+			end
+			table.remove(foguetes, i)
+		end
+	end
+	-- minas: ficam no chão até alguém passar por cima
+	for i = #minas, 1, -1 do
+		local mn = minas[i]
+		local idade = os.clock() - mn.nasceu
+		local boom = false
+		if idade > 0.6 and estado() == "jogo" then
+			for _, m in ipairs(carrosVivos()) do
+				if not (m == mn.dono and idade < 2.5) and chao(m.PrimaryPart.Position - mn.pos).Magnitude < Config.DANO.gatilhoMina * S then
+					boom = true
+					break
+				end
+			end
+		end
+		local luz = mn.parte:FindFirstChild("Luz")
+		if luz then
+			luz.Transparency = (math.floor(os.clock() * 4) % 2 == 0) and 0 or 0.8
+		end
+		if boom then
+			mn.parte:Destroy()
+			table.remove(minas, i)
+			explosao(mn.pos, Config.DANO.raioMina, Config.DANO.mina, mn.dono, "mina")
+		end
+	end
+end
+
+local function limparArmas()
+	for _, f in ipairs(foguetes) do
+		f.parte:Destroy()
+	end
+	for _, mn in ipairs(minas) do
+		mn.parte:Destroy()
+	end
+	foguetes, minas = {}, {}
+	pastaArmas:ClearAllChildren()
+end
+
+---------------------------------------------------------------- itens espalhados pela cidade
+local itens = {}
+
+local function visualItem(tipo)
+	local info = Config.ITENS[tipo]
+	local mod = Instance.new("Model")
+	mod.Name = "Item_" .. tipo
+	local function p(tam, cf, cor, mat, forma)
+		local x = Instance.new("Part")
+		x.Anchored, x.CanCollide, x.CanQuery = true, false, false
+		x.Size = tam
+		x.CFrame = cf
+		x.Color = cor
+		x.Material = mat or Enum.Material.SmoothPlastic
+		if forma then
+			x.Shape = forma
+		end
+		x.Parent = mod
+		return x
+	end
+	local base
+	if tipo == "reparo" then
+		-- chave de boca: cabo + cabeça aberta nas duas pontas
+		local aco = Color3.fromRGB(190, 196, 202)
+		local inclina = CFrame.Angles(math.rad(70), 0, 0)   -- quase em pé, para ser vista de longe
+		base = p(Vector3.new(1.6, 0.9, 8), inclina, aco, Enum.Material.Metal)
+		for _, sz in ipairs({ -1, 1 }) do
+			p(Vector3.new(3.8, 0.9, 1.1), inclina * CFrame.new(0, 0, sz * 4.5), aco, Enum.Material.Metal)
+			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(-1.45, 0, sz * 5.6), aco, Enum.Material.Metal)
+			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(1.45, 0, sz * 5.6), aco, Enum.Material.Metal)
+		end
+		p(Vector3.new(1.65, 0.95, 3.5), inclina, info.cor, Enum.Material.Neon)
+	else
+		base = p(Vector3.new(4.4, 4.4, 4.4), CFrame.new(), Color3.fromRGB(70, 52, 36), Enum.Material.WoodPlanks)
+		for _, e in ipairs({ { 4.6, 0.6, 4.6, 0, 1.8, 0 }, { 4.6, 0.6, 4.6, 0, -1.8, 0 }, { 0.6, 4.6, 4.6, 1.8, 0, 0 }, { 0.6, 4.6, 4.6, -1.8, 0, 0 } }) do
+			p(Vector3.new(e[1], e[2], e[3]), CFrame.new(e[4], e[5], e[6]), info.cor, Enum.Material.Neon)
+		end
+	end
+	mod.PrimaryPart = base
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromScale(5, 5)
+	bb.StudsOffset = Vector3.new(0, 5.5, 0)
+	bb.MaxDistance = 220
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.TextScaled = true
+	t.Text = info.icone
+	t.Parent = bb
+	bb.Parent = base
+	local luz = Instance.new("PointLight")
+	luz.Color = info.cor
+	luz.Range = 14
+	luz.Brightness = 1.5
+	luz.Parent = base
+	return mod
+end
+
+local function posicaoItem(fixo)
+	if fixo then
+		return fixo[1], fixo[2]
+	end
+	for k = 1, 80 do
+		local sp = M.spawns[math.random(1, #M.spawns)]
+		local off = (math.random() - 0.5) * 50
+		local x, z = sp[1] + sp[3] * off, sp[2] + sp[4] * off
+		local longe = true
+		for _, m in ipairs(carrosVivos()) do
+			if chao(m.PrimaryPart.Position - Vector3.new(x * S, 0, z * S)).Magnitude < 30 * S then
+				longe = false
+			end
+		end
+		for _, it in ipairs(itens) do
+			if it.ativo and math.sqrt((it.x - x) ^ 2 + (it.z - z) ^ 2) < 25 then
+				longe = false
+			end
+		end
+		if (longe or k > 60) and dentroZona(x, z, 10) then
+			return x, z
+		end
+	end
+	local sp = M.spawns[math.random(1, #M.spawns)]
+	return sp[1], sp[2]
+end
+
+local function colocarItem(it)
+	if it.visual then
+		it.visual:Destroy()
+	end
+	if not it.fixo then
+		it.tipo = Config.SORTEIO_ITENS[math.random(1, #Config.SORTEIO_ITENS)]
+	end
+	it.x, it.z = posicaoItem(it.fixo)
+	it.visual = visualItem(it.tipo)
+	local base = CFrame.new(it.x * S, 1.6 * S, it.z * S)
+	it.visual:PivotTo(base)
+	it.visual:SetAttribute("Base", base)
+	it.visual.Parent = pastaItens
+	it.ativo = true
+end
+
+local function prepararItens()
+	for _, it in ipairs(itens) do
+		if it.visual then
+			it.visual:Destroy()
+		end
+	end
+	itens = {}
+	if M.shop and M.shop.front then   -- chave de boca fixa na frente da Loja do Motociclista
+		table.insert(itens, { tipo = "reparo", fixo = { M.shop.front[1], M.shop.front[2] } })
+	end
+	for _ = 1, Config.QTD_ITENS do
+		table.insert(itens, {})
+	end
+	for _, it in ipairs(itens) do
+		colocarItem(it)
+	end
+end
+
+local function aplicarItem(m, tipo)
+	local info = Config.ITENS[tipo]
+	if tipo == "reparo" then
+		m:SetAttribute("Vida", math.min(m:GetAttribute("VidaMax"), m:GetAttribute("Vida") + info.cura))
+		m:SetAttribute("Conserto", os.clock())
+	elseif tipo == "espinhos" or tipo == "nitro" or tipo == "escudo" then
+		m:SetAttribute(tipo == "espinhos" and "Espinhos" or tipo == "nitro" and "Nitro" or "Escudo", info.tempo)
+		Carros.efeito(m, tipo, true)
+	else
+		m:SetAttribute("Arma", tipo)
+		m:SetAttribute("ArmaTempo", info.tempo)
+		m:SetAttribute("Municao", info.municao or 0)
+	end
+	local dono = donoDe(m)
+	if dono then
+		rToast:FireClient(dono, info.icone .. " " .. info.nome)
+	end
+end
+
+local function atualizarItens(dt)
+	for _, it in ipairs(itens) do
+		if not it.ativo then
+			it.espera -= dt
+			if it.espera <= 0 then
+				colocarItem(it)
+			end
+		elseif estado() == "jogo" then
+			local p = Vector3.new(it.x * S, 0, it.z * S)
+			for _, m in ipairs(carrosVivos()) do
+				if chao(m.PrimaryPart.Position - p).Magnitude < 3.2 * S then
+					aplicarItem(m, it.tipo)
+					it.ativo = false
+					it.espera = 12 + math.random() * 6
+					if it.visual then
+						it.visual:Destroy()
+						it.visual = nil
+					end
+					break
+				end
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- tempos dos poderes e da arma
+local acumulado = 0
+local function atualizarTempos(dt)
+	acumulado += dt
+	if acumulado < 0.1 then
+		return
+	end
+	local passo = acumulado
+	acumulado = 0
+	for _, m in ipairs(carrosVivos()) do
+		for _, campo in ipairs({ "Espinhos", "Nitro", "Escudo" }) do
+			local v = m:GetAttribute(campo) or 0
+			if v > 0 then
+				v = math.max(0, v - passo)
+				m:SetAttribute(campo, v)
+				if v <= 0 then
+					Carros.efeito(m, string.lower(campo), false)
+				end
+			end
+		end
+		local arma = m:GetAttribute("Arma")
+		if arma ~= "" then
+			local t = math.max(0, (m:GetAttribute("ArmaTempo") or 0) - passo)
+			m:SetAttribute("ArmaTempo", t)
+			if t <= 0 then
+				m:SetAttribute("Arma", "")
+				m:SetAttribute("Municao", 0)
+			end
+		end
+	end
+end
+
+---------------------------------------------------------------- laço principal do servidor
+local publicarT = 0
+RunService.Heartbeat:Connect(function(dt)
+	atualizarArmas(dt)
+	atualizarItens(dt)
+	atualizarTempos(dt)
+	if Z.ativa then
+		if estado() == "jogo" then
+			Z.t += dt
+		end
+		calcularZona()
+		if Z.fase ~= Z.faseAnt or Z.etapa ~= Z.etapaAnt then
+			if estado() == "jogo" and Z.fase == "fechando" then
+				rAviso:FireAllClients("🔥 A FUMAÇA ESTÁ FECHANDO", Z.prox > 0 and "corra para dentro do círculo" or "última fumaça: não sobra lugar seguro!")
+			end
+			Z.faseAnt, Z.etapaAnt = Z.fase, Z.etapa
+		end
+		Z.danoT -= dt
+		if Z.danoT <= 0 and estado() == "jogo" then
+			Z.danoT = 0.5
+			for _, m in ipairs(carrosVivos()) do
+				local p = m.PrimaryPart.Position
+				if math.sqrt((p.X / S - Z.x) ^ 2 + (p.Z / S - Z.z) ^ 2) > Z.r then
+					dano(m, Config.ZONA.dps[Z.etapa] * 0.5, nil, "zona")
+				end
+			end
+		end
+		publicarT -= dt
+		if publicarT <= 0 then
+			publicarT = 0.1
+			publicarZona()
+		end
+	end
+	workspace:SetAttribute("Vivos", #carrosVivos())
+end)
+
+---------------------------------------------------------------- rodadas
+local function jogadoresProntos()
+	local t = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local h = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+		if h and h.Health > 0 then
+			table.insert(t, p)
+		end
+	end
+	return t
+end
+
+local function novaRodada()
+	definirEstado("contagem")
+	for _, p in ipairs(Players:GetPlayers()) do
+		Carros.remover(p)
+	end
+	limparArmas()
+	ultimoGolpe = {}
+	local lista = jogadoresProntos()
+	local modo = #lista >= 2 and "batalha" or "treino"
+	workspace:SetAttribute("Modo", modo)
+	iniciarZona(#lista)
+	publicarZona()
+	prepararItens()
+	local prontos = 0
+	for _, p in ipairs(lista) do
+		task.spawn(function()
+			Carros.criar(p, Carros.escolherNascimento(), true)
+			prontos += 1
+		end)
+	end
+	local t0 = os.clock()
+	while prontos < #lista and os.clock() - t0 < 8 do
+		task.wait(0.2)
+	end
+	for _, n in ipairs({ "3", "2", "1" }) do
+		rAviso:FireAllClients(n, modo == "batalha" and "último carro inteiro vence!" or "modo treino: chame mais gente para a batalha")
+		task.wait(1)
+	end
+	rAviso:FireAllClients("VAI!", "")
+	definirEstado("jogo")
+	for p, m in pairs(Carros.lista) do
+		if vivo(m) then
+			Carros.soltar(m, p)
+		end
+	end
+	return modo
+end
+
+local function loopRodadas()
+	while not workspace:GetAttribute("MapaPronto") do
+		task.wait(0.5)
+	end
+	while true do
+		while #jogadoresProntos() == 0 do
+			definirEstado("espera")
+			task.wait(1)
+		end
+		local modo = novaRodada()
+		local fimTotal = nil
+		while true do
+			task.wait(0.25)
+			local agora = #jogadoresProntos()
+			if agora == 0 then
+				break
+			end
+			if modo == "treino" then
+				if agora >= 2 then
+					rAviso:FireAllClients("NOVA PARTIDA", "chegou mais gente: começa a batalha!")
+					task.wait(2)
+					break
+				end
+				if Z.fase == "total" then
+					fimTotal = fimTotal or os.clock()
+					if os.clock() - fimTotal > 8 then
+						break
+					end
+				end
+			else
+				local vivos = carrosVivos()
+				if #vivos <= 1 or agora < 2 then
+					definirEstado("fim")
+					local venc = vivos[1]
+					if venc and agora >= 2 then
+						rAviso:FireAllClients("🏆 " .. nomeDe(venc) .. " VENCEU!", "nova partida em instantes")
+						somarPlacar(donoDe(venc), "Vitórias")
+					else
+						rAviso:FireAllClients("FIM DA PARTIDA", "nova partida em instantes")
+					end
+					task.wait(7)
+					break
+				end
+			end
+		end
+	end
+end
+task.spawn(loopRodadas)
+
+---------------------------------------------------------------- entrada e saída de jogadores
+local function aoEntrar(player)
+	placar(player)
+	player.CharacterAdded:Connect(function()
+		task.wait(0.5)
+		if estado() == "jogo" and not Carros.de(player) then
+			if workspace:GetAttribute("Modo") == "treino" then
+				respawnar(player)
+			else
+				Carros.mandarParaCamarote(player)   -- entrou no meio da batalha: assiste até a próxima
+			end
+		end
+	end)
+end
+Players.PlayerAdded:Connect(aoEntrar)
+for _, p in ipairs(Players:GetPlayers()) do
+	aoEntrar(p)
+end
+Players.PlayerRemoving:Connect(function(p)
+	segurando[p] = nil
+	Carros.remover(p)
+end)
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="Script" referent="6">
       <Properties>
         <string name="Name">MapBuilder</string>
         <token name="RunContext">0</token>
@@ -750,18 +1827,18 @@ print(("[Mocajuba] mapa montado: %d casas, %d ruas"):format(#M.houses, #M.roads)
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="6">
+  <Item class="StarterPlayer" referent="7">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="7">
+    <Item class="StarterPlayerScripts" referent="8">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="8">
+      <Item class="LocalScript" referent="9">
         <Properties>
           <string name="Name">CarClient</string>
-          <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — física arcade do carro (roda no aparelho do jogador), rodas, velocímetro e botão de desvirar
+          <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — física arcade do carro (roda no aparelho do jogador), batidas, rodas, velocímetro e botão de desvirar
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -773,6 +1850,9 @@ local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData
 local S = Config.S
 local C = Config.CARRO
 local player = Players.LocalPlayer
+local Remotos = ReplicatedStorage:WaitForChild("Remotos")
+local rBatida = Remotos:WaitForChild("Batida")
+local rEmpurrao = Remotos:WaitForChild("Empurrao")
 
 local ALTURA_CHASSI = 2.0
 local COMPRESSAO_REPOUSO = 0.6
@@ -910,6 +1990,11 @@ raio.FilterType = Enum.RaycastFilterType.Exclude
 local virado = 0
 local pedidoReset = false
 local compressao = { 0, 0, 0, 0 }
+local velAnt = nil          -- velocidade do meu carro no quadro anterior
+local velOutros = {}        -- velocidade dos outros carros no quadro anterior
+local contato = {}          -- [carro] = último toque
+local avisado = {}          -- [carro] = última batida avisada
+local caiuNaAgua = false
 
 local function meuCarro()
 	local pasta = workspace:FindFirstChild("Carros")
@@ -936,7 +2021,24 @@ local function prepararCarro(m)
 		}
 	end
 	tracao = chassi:WaitForChild("Tracao")
-	raio.FilterDescendantsInstances = { m, player.Character }
+	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
+	velAnt = nil
+	caiuNaAgua = false
+	-- encostou em outro carro: guarda para medir a batida
+	for _, nome in ipairs({ "Chassi", "Corpo" }) do
+		local parte = m:FindFirstChild(nome)
+		if parte then
+			parte.Touched:Connect(function(outra)
+				local outro = outra:FindFirstAncestorWhichIsA("Model")
+				while outro and outro.Parent ~= workspace:FindFirstChild("Carros") do
+					outro = outro:FindFirstAncestorWhichIsA("Model")
+				end
+				if outro and outro ~= carro then
+					contato[outro] = os.clock()
+				end
+			end)
+		end
+	end
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
@@ -970,6 +2072,12 @@ local function desvirar()
 	local pos = Vector3.new(p.X, ALTURA_CHASSI + 1.5, p.Z)
 	reposicionar(CFrame.lookAt(pos, pos + f.Unit))
 end
+
+rEmpurrao.OnClientEvent:Connect(function(dv)
+	if chassi and chassi.Parent and typeof(dv) == "Vector3" then
+		chassi:ApplyImpulse(dv * chassi.AssemblyMass)
+	end
+end)
 
 local function voltarParaRua(msg)
 	local sp = nascimentoMaisPerto(chassi.Position)
@@ -1006,7 +2114,11 @@ RunService.Heartbeat:Connect(function(dt)
 			return
 		end
 	end
-	if banco.Occupant == nil then
+	if banco.Occupant == nil or carro:GetAttribute("Morto") then
+		tracao.Force = Vector3.zero
+		for i = 1, 4 do
+			molas[i].forca.Force = Vector3.zero
+		end
 		return
 	end
 	dt = math.min(dt, 1 / 20)
@@ -1041,6 +2153,8 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	-- direção e tração
+	local nitro = (carro:GetAttribute("Nitro") or 0) > 0
+	local vmax = nitro and VMAX * 1.35 or VMAX
 	local acel = banco.ThrottleFloat
 	local volante = banco.SteerFloat
 	local v = vLin:Dot(frente)
@@ -1049,7 +2163,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if noChao > 0 then
 		local a = 0
 		if acel > 0 then
-			a = (v < VMAX) and C.aceleracao * S * acel * (1 - 0.6 * limitar(v / VMAX, 0, 1) ^ 2) or 0
+			a = (v < vmax) and C.aceleracao * S * acel * (nitro and 1.8 or 1) * (1 - 0.6 * limitar(v / vmax, 0, 1) ^ 2) or 0
 		elseif acel < 0 then
 			if v > 2 then
 				a = -C.freio * S
@@ -1073,9 +2187,57 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	tracao.Force = F
 
+	-- batidas: comparo a velocidade com a do quadro anterior
+	if velAnt and not chassi.Anchored then
+		local plana = Vector3.new(velAnt.X, 0, velAnt.Z)
+		local agoraV = Vector3.new(vLin.X, 0, vLin.Z)
+		local queda = plana.Magnitude > 1 and (plana.Magnitude - agoraV:Dot(plana.Unit)) or 0
+		local bateuCarro = false
+		for outro, t in pairs(contato) do
+			if os.clock() - t < 0.15 and outro.Parent and outro.PrimaryPart and (not avisado[outro] or os.clock() - avisado[outro] > 0.4) then
+				local d = outro.PrimaryPart.Position - chassi.Position
+				d = Vector3.new(d.X, 0, d.Z)
+				if d.Magnitude > 0.1 then
+					local n = d.Unit
+					local vo = velOutros[outro] or outro.PrimaryPart.AssemblyLinearVelocity
+					local atk = math.max(0, plana:Dot(n)) / S
+					local rel = (plana - Vector3.new(vo.X, 0, vo.Z)):Dot(n) / S
+					local aponta = math.max(0, frente:Dot(n))
+					if rel > 3 then
+						avisado[outro] = os.clock()
+						bateuCarro = true
+						rBatida:FireServer("carro", atk, rel, aponta, outro)
+					end
+				end
+			end
+		end
+		if not bateuCarro and queda > 2.2 * S and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
+			avisado.parede = os.clock()
+			rBatida:FireServer("parede", queda / S, 0, 0, nil)
+		end
+	end
+	velAnt = vLin
+	local pasta = workspace:FindFirstChild("Carros")
+	if pasta then
+		for _, m in ipairs(pasta:GetChildren()) do
+			if m ~= carro and m.PrimaryPart then
+				velOutros[m] = m.PrimaryPart.AssemblyLinearVelocity
+			end
+		end
+	end
+
 	-- caiu no rio ou no lago, ficou de ponta-cabeça ou pediu para desvirar
-	if naAgua(chassi.Position) or chassi.Position.Y < -6 * S then
-		voltarParaRua("Caiu na água! 🌊")
+	local agua = naAgua(chassi.Position)
+	if agua or chassi.Position.Y < -6 * S then
+		if workspace:GetAttribute("Estado") == "jogo" then
+			if not caiuNaAgua then
+				caiuNaAgua = true
+				local x, z = chassi.Position.X / S, chassi.Position.Z / S
+				rBatida:FireServer("agua", x < margemX(z) - 1 and "rio" or "lago", 0, 0, nil)
+			end
+		else
+			voltarParaRua("Caiu na água! 🌊")
+		end
 	elseif pedidoReset then
 		pedidoReset = false
 		desvirar()
@@ -1130,9 +2292,398 @@ end)
 ]]></string>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="10">
+        <Properties>
+          <string name="Name">HudClient</string>
+          <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — painel do jogador: vida, arma, poderes, botão de usar, zona de fumaça, placar de destruições e modo espectador
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local S = Config.S
+local player = Players.LocalPlayer
+local Remotos = ReplicatedStorage:WaitForChild("Remotos")
+local rAtirar = Remotos:WaitForChild("Atirar")
+
+local LARANJA = Color3.fromRGB(255, 122, 47)
+local gui = Instance.new("ScreenGui")
+gui.Name = "HUDCombate"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 2
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function texto(props)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBlack
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.45
+	t.TextScaled = true
+	for k, v in pairs(props) do
+		t[k] = v
+	end
+	t.Parent = props.Parent or gui
+	return t
+end
+local function caixa(props)
+	local f = Instance.new("Frame")
+	f.BorderSizePixel = 0
+	for k, v in pairs(props) do
+		f[k] = v
+	end
+	f.Parent = props.Parent or gui
+	return f
+end
+local function arredondar(o, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = o
+end
+
+---------------------------------------------------------------- fumaça na tela, pisca vermelho do dano
+local fumacaTela = caixa({ Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(110, 92, 80), BackgroundTransparency = 1, ZIndex = 0 })
+local piscaDano = caixa({ Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(200, 20, 20), BackgroundTransparency = 1, ZIndex = 0 })
+
+---------------------------------------------------------------- vida e arma (canto inferior esquerdo)
+local painel = caixa({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -18), Size = UDim2.fromOffset(300, 132), BackgroundTransparency = 1 })
+texto({ Parent = painel, Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(120, 20), Text = "VIDA", TextXAlignment = Enum.TextXAlignment.Left })
+local barraFundo = caixa({ Parent = painel, Position = UDim2.fromOffset(0, 24), Size = UDim2.fromOffset(300, 22), BackgroundColor3 = Color3.fromRGB(20, 18, 17), BackgroundTransparency = 0.25 })
+arredondar(barraFundo, 8)
+local barra = caixa({ Parent = barraFundo, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(80, 210, 90) })
+arredondar(barra, 8)
+local vidaTxt = texto({ Parent = barraFundo, Size = UDim2.fromScale(1, 1), Text = "80 / 80", Font = Enum.Font.GothamBold, ZIndex = 3 })
+
+local slot = caixa({ Parent = painel, Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(300, 46), BackgroundColor3 = Color3.fromRGB(20, 18, 17), BackgroundTransparency = 0.25 })
+arredondar(slot, 10)
+local armaTxt = texto({ Parent = slot, Position = UDim2.fromOffset(10, 4), Size = UDim2.new(1, -20, 0, 26), Text = "sem arma: pegue as caixas", Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left })
+local tempoFundo = caixa({ Parent = slot, Position = UDim2.new(0, 10, 1, -12), Size = UDim2.new(1, -20, 0, 6), BackgroundColor3 = Color3.fromRGB(60, 56, 52) })
+local tempoBarra = caixa({ Parent = tempoFundo, Size = UDim2.fromScale(0, 1), BackgroundColor3 = LARANJA })
+local poderes = texto({ Parent = painel, Position = UDim2.fromOffset(0, 106), Size = UDim2.fromOffset(300, 24), Text = "", Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left })
+
+---------------------------------------------------------------- botão de usar a arma (celular) e teclas (computador)
+local botaoUsar = Instance.new("TextButton")
+botaoUsar.AnchorPoint = Vector2.new(1, 1)
+botaoUsar.Position = UDim2.new(1, -24, 1, -160)
+botaoUsar.Size = UDim2.fromOffset(110, 110)
+botaoUsar.BackgroundColor3 = LARANJA
+botaoUsar.BackgroundTransparency = 0.15
+botaoUsar.Font = Enum.Font.GothamBlack
+botaoUsar.TextScaled = true
+botaoUsar.TextColor3 = Color3.new(1, 1, 1)
+botaoUsar.Text = "🔥\nUSAR"
+botaoUsar.Visible = UserInputService.TouchEnabled
+arredondar(botaoUsar, 55)
+botaoUsar.Parent = gui
+local dicaTecla = texto({ AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -24, 1, -150), Size = UDim2.fromOffset(260, 22), Text = "usar arma: F ou clique", Font = Enum.Font.GothamBold, Visible = not UserInputService.TouchEnabled })
+
+local apertado = false
+local function atirar(v)
+	if v ~= apertado then
+		apertado = v
+		rAtirar:FireServer(v)
+	end
+end
+botaoUsar.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		atirar(true)
+	end
+end)
+botaoUsar.InputEnded:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		atirar(false)
+	end
+end)
+UserInputService.InputBegan:Connect(function(i, processado)
+	if processado then
+		return
+	end
+	if i.KeyCode == Enum.KeyCode.F or i.KeyCode == Enum.KeyCode.ButtonR2 or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		atirar(true)
+	end
+end)
+UserInputService.InputEnded:Connect(function(i)
+	if i.KeyCode == Enum.KeyCode.F or i.KeyCode == Enum.KeyCode.ButtonR2 or i.UserInputType == Enum.UserInputType.MouseButton1 then
+		atirar(false)
+	end
+end)
+
+---------------------------------------------------------------- topo: zona, vivos; centro: avisos; direita: placar de destruições
+local zonaTxt = texto({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 66), Size = UDim2.fromOffset(420, 26), Text = "", Font = Enum.Font.GothamBold })
+local vivosTxt = texto({ Position = UDim2.fromOffset(18, 70), Size = UDim2.fromOffset(220, 26), Text = "", Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Left })
+local seta = texto({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 140), Size = UDim2.fromOffset(70, 70), Text = "⬆", TextColor3 = LARANJA, Visible = false })
+
+local avisoGrande = texto({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.36), Size = UDim2.fromOffset(700, 80), Text = "", TextColor3 = Color3.new(1, 1, 1) })
+local avisoSub = texto({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.36, 44), Size = UDim2.fromOffset(600, 30), Text = "", Font = Enum.Font.GothamBold })
+local toastTxt = texto({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.62), Size = UDim2.fromOffset(500, 40), Text = "", Font = Enum.Font.GothamBlack })
+
+local idAviso = 0
+Remotos:WaitForChild("Aviso").OnClientEvent:Connect(function(titulo, sub)
+	idAviso += 1
+	local meu = idAviso
+	avisoGrande.Text = titulo or ""
+	avisoSub.Text = sub or ""
+	avisoGrande.TextColor3 = (titulo == "VAI!" or string.find(titulo or "", "🏆")) and LARANJA or Color3.new(1, 1, 1)
+	task.delay(2.4, function()
+		if idAviso == meu then
+			avisoGrande.Text, avisoSub.Text = "", ""
+		end
+	end)
+end)
+local idToast = 0
+Remotos:WaitForChild("Toast").OnClientEvent:Connect(function(t)
+	idToast += 1
+	local meu = idToast
+	toastTxt.Text = t
+	task.delay(1.8, function()
+		if idToast == meu then
+			toastTxt.Text = ""
+		end
+	end)
+end)
+
+local feed = caixa({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 70), Size = UDim2.fromOffset(330, 200), BackgroundTransparency = 1 })
+local lista = Instance.new("UIListLayout")
+lista.HorizontalAlignment = Enum.HorizontalAlignment.Right
+lista.Padding = UDim.new(0, 4)
+lista.Parent = feed
+Remotos:WaitForChild("Feed").OnClientEvent:Connect(function(t)
+	local l = texto({ Parent = feed, Size = UDim2.fromOffset(330, 24), Text = t, Font = Enum.Font.GothamBold, TextXAlignment = Enum.TextXAlignment.Right })
+	if #feed:GetChildren() > 7 then
+		for _, c in ipairs(feed:GetChildren()) do
+			if c:IsA("TextLabel") then
+				c:Destroy()
+				break
+			end
+		end
+	end
+	task.delay(7, function()
+		if l.Parent then
+			l:Destroy()
+		end
+	end)
+end)
+
+---------------------------------------------------------------- espectador
+local espTxt = texto({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90), Size = UDim2.fromOffset(460, 30), Text = "", Font = Enum.Font.GothamBold, Visible = false })
+local botaoProx = Instance.new("TextButton")
+botaoProx.AnchorPoint = Vector2.new(0.5, 1)
+botaoProx.Position = UDim2.new(0.5, 0, 1, -40)
+botaoProx.Size = UDim2.fromOffset(200, 42)
+botaoProx.BackgroundColor3 = Color3.fromRGB(30, 26, 24)
+botaoProx.BackgroundTransparency = 0.2
+botaoProx.Font = Enum.Font.GothamBold
+botaoProx.TextScaled = true
+botaoProx.TextColor3 = Color3.new(1, 1, 1)
+botaoProx.Text = "▶ Próximo carro"
+botaoProx.Visible = false
+arredondar(botaoProx, 10)
+botaoProx.Parent = gui
+local indiceEsp = 1
+botaoProx.Activated:Connect(function()
+	indiceEsp += 1
+end)
+
+---------------------------------------------------------------- parede de fumaça (desenhada só neste aparelho)
+local N = 72
+local paredeVisual = Instance.new("Folder")
+paredeVisual.Name = "ZonaVisual"
+paredeVisual.Parent = workspace
+local paredes, brasas = {}, {}
+for i = 1, N do
+	local p = Instance.new("Part")
+	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
+	p.Material = Enum.Material.SmoothPlastic
+	p.Color = Color3.fromRGB(112, 100, 92)
+	p.Transparency = 0.45
+	p.Parent = paredeVisual
+	paredes[i] = p
+	local b = Instance.new("Part")
+	b.Anchored, b.CanCollide, b.CanQuery, b.CanTouch, b.CastShadow = true, false, false, false, false
+	b.Material = Enum.Material.Neon
+	b.Color = Color3.fromRGB(255, 110, 30)
+	b.Transparency = 0.35
+	b.Parent = paredeVisual
+	brasas[i] = b
+end
+local raioDesenhado = -1
+local function desenharZona(cx, cz, r)
+	if math.abs(r - raioDesenhado) < 0.2 then
+		return
+	end
+	raioDesenhado = r
+	local R = math.max(r, 0.5) * S
+	local larg = 2 * math.pi * R / N * 1.04
+	local alt = 38 * S
+	for i = 1, N do
+		local a = (i - 0.5) / N * 2 * math.pi
+		local pos = Vector3.new(cx * S + math.cos(a) * R, 0, cz * S + math.sin(a) * R)
+		local cf = CFrame.lookAt(pos, pos + Vector3.new(math.cos(a), 0, math.sin(a)))
+		paredes[i].Size = Vector3.new(math.min(larg, 2000), alt, 2)
+		paredes[i].CFrame = cf + Vector3.new(0, alt / 2 + 3 * S, 0)
+		brasas[i].Size = Vector3.new(math.min(larg, 2000), 3 * S, 2.2)
+		brasas[i].CFrame = cf + Vector3.new(0, 1.5 * S, 0)
+	end
+end
+local function mostrarParede(v)
+	if paredeVisual.Parent ~= (v and workspace or nil) then
+		paredeVisual.Parent = v and workspace or nil
+	end
+end
+
+---------------------------------------------------------------- laço do painel
+local zona = workspace:WaitForChild("Zona")
+local vidaAnt = nil
+local function meuCarro()
+	local pasta = workspace:FindFirstChild("Carros")
+	if not pasta then
+		return nil
+	end
+	for _, m in ipairs(pasta:GetChildren()) do
+		if m:GetAttribute("Dono") == player.UserId then
+			return m
+		end
+	end
+	return nil
+end
+local function fmt(seg)
+	seg = math.max(0, math.ceil(seg))
+	return string.format("%d:%02d", seg // 60, seg % 60)
+end
+
+RunService.RenderStepped:Connect(function()
+	local m = meuCarro()
+	local vivoEu = m and not m:GetAttribute("Morto")
+	local estado = workspace:GetAttribute("Estado")
+	local modo = workspace:GetAttribute("Modo")
+
+	-- vida, arma e poderes
+	painel.Visible = vivoEu and true or false
+	if m then
+		local v, vm = m:GetAttribute("Vida") or 0, m:GetAttribute("VidaMax") or 1
+		local f = math.clamp(v / vm, 0, 1)
+		barra.Size = UDim2.fromScale(f, 1)
+		barra.BackgroundColor3 = f > 0.5 and Color3.fromRGB(80, 210, 90) or f > 0.25 and Color3.fromRGB(240, 190, 50) or Color3.fromRGB(230, 60, 50)
+		vidaTxt.Text = string.format("%d / %d", math.ceil(v), vm)
+		if vidaAnt and v < vidaAnt - 0.5 then
+			piscaDano.BackgroundTransparency = 0.6
+			TweenService:Create(piscaDano, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+		end
+		vidaAnt = v
+		local arma = m:GetAttribute("Arma") or ""
+		if arma ~= "" then
+			local info = Config.ITENS[arma]
+			local mun = m:GetAttribute("Municao") or 0
+			armaTxt.Text = info.icone .. " " .. info.nome .. ((info.municao and mun > 0) and ("  ×" .. mun) or "")
+			armaTxt.TextColor3 = info.cor
+			tempoBarra.Size = UDim2.fromScale(math.clamp((m:GetAttribute("ArmaTempo") or 0) / info.tempo, 0, 1), 1)
+			tempoBarra.BackgroundColor3 = info.cor
+			botaoUsar.BackgroundColor3 = info.cor
+			botaoUsar.Text = info.icone .. "\nUSAR"
+		else
+			armaTxt.Text = "sem arma: pegue as caixas"
+			armaTxt.TextColor3 = Color3.fromRGB(200, 196, 190)
+			tempoBarra.Size = UDim2.fromScale(0, 1)
+			botaoUsar.BackgroundColor3 = Color3.fromRGB(90, 84, 80)
+			botaoUsar.Text = "🔥\nUSAR"
+		end
+		local partes = {}
+		for _, par in ipairs({ { "Espinhos", "espinhos" }, { "Nitro", "nitro" }, { "Escudo", "escudo" } }) do
+			local t = m:GetAttribute(par[1]) or 0
+			if t > 0 then
+				table.insert(partes, Config.ITENS[par[2]].icone .. " " .. math.ceil(t) .. "s")
+			end
+		end
+		poderes.Text = table.concat(partes, "   ")
+	else
+		vidaAnt = nil
+	end
+	botaoUsar.Visible = UserInputService.TouchEnabled and vivoEu and true or false
+	dicaTecla.Visible = (not UserInputService.TouchEnabled) and vivoEu and true or false
+
+	-- quantos ainda estão inteiros
+	vivosTxt.Text = modo == "batalha" and ("🚗 Restam " .. (workspace:GetAttribute("Vivos") or 0)) or "🚗 Modo treino"
+
+	-- espectador: assiste aos carros que ainda estão inteiros
+	local cam = workspace.CurrentCamera
+	local assistindo = (estado == "jogo" or estado == "fim") and not vivoEu and modo == "batalha"
+	espTxt.Visible, botaoProx.Visible = assistindo, assistindo
+	if assistindo then
+		local vivos = {}
+		local pasta = workspace:FindFirstChild("Carros")
+		for _, c in ipairs(pasta and pasta:GetChildren() or {}) do
+			if not c:GetAttribute("Morto") and c.PrimaryPart then
+				table.insert(vivos, c)
+			end
+		end
+		if #vivos > 0 then
+			local alvo = vivos[(indiceEsp - 1) % #vivos + 1]
+			if cam.CameraSubject ~= alvo.PrimaryPart then
+				cam.CameraType = Enum.CameraType.Custom
+				cam.CameraSubject = alvo.PrimaryPart
+			end
+			espTxt.Text = "👀 Assistindo: " .. (alvo:GetAttribute("NomeJogador") or "?")
+		end
+	elseif vivoEu then
+		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if hum and cam.CameraSubject ~= hum then
+			cam.CameraSubject = hum
+		end
+	end
+
+	-- zona de fumaça
+	if zona:GetAttribute("Ativa") then
+		local zx, zz, r = zona:GetAttribute("X") or 0, zona:GetAttribute("Z") or 0, zona:GetAttribute("Raio") or 1e9
+		mostrarParede(true)
+		desenharZona(zx, zz, r)
+		local fase, resta = zona:GetAttribute("Fase"), zona:GetAttribute("Restante") or 0
+		local alvo = cam.CameraSubject
+		local pos = alvo and alvo:IsA("BasePart") and alvo.Position or (alvo and alvo:IsA("Humanoid") and alvo.RootPart and alvo.RootPart.Position) or cam.Focus.Position
+		local d = math.sqrt((pos.X / S - zx) ^ 2 + (pos.Z / S - zz) ^ 2)
+		local fora = d > r
+		fumacaTela.BackgroundTransparency = fora and 0.35 or (d > r - 12 and 0.8 or 1)
+		local base = fase == "espera" and ("🔥 Fumaça fecha em " .. fmt(resta)) or fase == "fechando" and ("🔥 Fumaça avançando " .. fmt(resta)) or "🔥 Fumaça total"
+		zonaTxt.Text = base
+		zonaTxt.TextColor3 = fora and LARANJA or Color3.new(1, 1, 1)
+		seta.Visible = fora and vivoEu and true or false
+		if fora then
+			zonaTxt.Text = base .. "  ·  FORA DA ZONA!"
+			local paraCentro = Vector3.new(zx * S - pos.X, 0, zz * S - pos.Z)
+			local olhar = Vector3.new(cam.CFrame.LookVector.X, 0, cam.CFrame.LookVector.Z)
+			if paraCentro.Magnitude > 0.1 and olhar.Magnitude > 0.1 then
+				local a1 = math.atan2(olhar.X, -olhar.Z)
+				local a2 = math.atan2(paraCentro.X, -paraCentro.Z)
+				seta.Rotation = math.deg(a2 - a1)
+			end
+		end
+	else
+		mostrarParede(false)
+		zonaTxt.Text = ""
+		seta.Visible = false
+		fumacaTela.BackgroundTransparency = 1
+	end
+
+	-- caixas de item girando e flutuando
+	local itens = workspace:FindFirstChild("Itens")
+	if itens then
+		local t = os.clock()
+		for _, it in ipairs(itens:GetChildren()) do
+			local base = it:GetAttribute("Base")
+			if base and it:IsA("Model") then
+				it:PivotTo(base * CFrame.new(0, math.sin(t * 2.5 + base.X) * 0.9, 0) * CFrame.Angles(0, t * 1.6, 0))
+			end
+		end
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="9">
+  <Item class="Workspace" referent="11">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

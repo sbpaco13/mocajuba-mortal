@@ -1,4 +1,4 @@
--- Mocajuba Mortal (Roblox) — física arcade do carro (roda no aparelho do jogador), rodas, velocímetro e botão de desvirar
+-- Mocajuba Mortal (Roblox) — física arcade do carro (roda no aparelho do jogador), batidas, rodas, velocímetro e botão de desvirar
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -10,6 +10,9 @@ local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData
 local S = Config.S
 local C = Config.CARRO
 local player = Players.LocalPlayer
+local Remotos = ReplicatedStorage:WaitForChild("Remotos")
+local rBatida = Remotos:WaitForChild("Batida")
+local rEmpurrao = Remotos:WaitForChild("Empurrao")
 
 local ALTURA_CHASSI = 2.0
 local COMPRESSAO_REPOUSO = 0.6
@@ -147,6 +150,11 @@ raio.FilterType = Enum.RaycastFilterType.Exclude
 local virado = 0
 local pedidoReset = false
 local compressao = { 0, 0, 0, 0 }
+local velAnt = nil          -- velocidade do meu carro no quadro anterior
+local velOutros = {}        -- velocidade dos outros carros no quadro anterior
+local contato = {}          -- [carro] = último toque
+local avisado = {}          -- [carro] = última batida avisada
+local caiuNaAgua = false
 
 local function meuCarro()
 	local pasta = workspace:FindFirstChild("Carros")
@@ -173,7 +181,24 @@ local function prepararCarro(m)
 		}
 	end
 	tracao = chassi:WaitForChild("Tracao")
-	raio.FilterDescendantsInstances = { m, player.Character }
+	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
+	velAnt = nil
+	caiuNaAgua = false
+	-- encostou em outro carro: guarda para medir a batida
+	for _, nome in ipairs({ "Chassi", "Corpo" }) do
+		local parte = m:FindFirstChild(nome)
+		if parte then
+			parte.Touched:Connect(function(outra)
+				local outro = outra:FindFirstAncestorWhichIsA("Model")
+				while outro and outro.Parent ~= workspace:FindFirstChild("Carros") do
+					outro = outro:FindFirstAncestorWhichIsA("Model")
+				end
+				if outro and outro ~= carro then
+					contato[outro] = os.clock()
+				end
+			end)
+		end
+	end
 	local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 	if hum then
 		hum:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
@@ -207,6 +232,12 @@ local function desvirar()
 	local pos = Vector3.new(p.X, ALTURA_CHASSI + 1.5, p.Z)
 	reposicionar(CFrame.lookAt(pos, pos + f.Unit))
 end
+
+rEmpurrao.OnClientEvent:Connect(function(dv)
+	if chassi and chassi.Parent and typeof(dv) == "Vector3" then
+		chassi:ApplyImpulse(dv * chassi.AssemblyMass)
+	end
+end)
 
 local function voltarParaRua(msg)
 	local sp = nascimentoMaisPerto(chassi.Position)
@@ -243,7 +274,11 @@ RunService.Heartbeat:Connect(function(dt)
 			return
 		end
 	end
-	if banco.Occupant == nil then
+	if banco.Occupant == nil or carro:GetAttribute("Morto") then
+		tracao.Force = Vector3.zero
+		for i = 1, 4 do
+			molas[i].forca.Force = Vector3.zero
+		end
 		return
 	end
 	dt = math.min(dt, 1 / 20)
@@ -278,6 +313,8 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 
 	-- direção e tração
+	local nitro = (carro:GetAttribute("Nitro") or 0) > 0
+	local vmax = nitro and VMAX * 1.35 or VMAX
 	local acel = banco.ThrottleFloat
 	local volante = banco.SteerFloat
 	local v = vLin:Dot(frente)
@@ -286,7 +323,7 @@ RunService.Heartbeat:Connect(function(dt)
 	if noChao > 0 then
 		local a = 0
 		if acel > 0 then
-			a = (v < VMAX) and C.aceleracao * S * acel * (1 - 0.6 * limitar(v / VMAX, 0, 1) ^ 2) or 0
+			a = (v < vmax) and C.aceleracao * S * acel * (nitro and 1.8 or 1) * (1 - 0.6 * limitar(v / vmax, 0, 1) ^ 2) or 0
 		elseif acel < 0 then
 			if v > 2 then
 				a = -C.freio * S
@@ -310,9 +347,57 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	tracao.Force = F
 
+	-- batidas: comparo a velocidade com a do quadro anterior
+	if velAnt and not chassi.Anchored then
+		local plana = Vector3.new(velAnt.X, 0, velAnt.Z)
+		local agoraV = Vector3.new(vLin.X, 0, vLin.Z)
+		local queda = plana.Magnitude > 1 and (plana.Magnitude - agoraV:Dot(plana.Unit)) or 0
+		local bateuCarro = false
+		for outro, t in pairs(contato) do
+			if os.clock() - t < 0.15 and outro.Parent and outro.PrimaryPart and (not avisado[outro] or os.clock() - avisado[outro] > 0.4) then
+				local d = outro.PrimaryPart.Position - chassi.Position
+				d = Vector3.new(d.X, 0, d.Z)
+				if d.Magnitude > 0.1 then
+					local n = d.Unit
+					local vo = velOutros[outro] or outro.PrimaryPart.AssemblyLinearVelocity
+					local atk = math.max(0, plana:Dot(n)) / S
+					local rel = (plana - Vector3.new(vo.X, 0, vo.Z)):Dot(n) / S
+					local aponta = math.max(0, frente:Dot(n))
+					if rel > 3 then
+						avisado[outro] = os.clock()
+						bateuCarro = true
+						rBatida:FireServer("carro", atk, rel, aponta, outro)
+					end
+				end
+			end
+		end
+		if not bateuCarro and queda > 2.2 * S and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
+			avisado.parede = os.clock()
+			rBatida:FireServer("parede", queda / S, 0, 0, nil)
+		end
+	end
+	velAnt = vLin
+	local pasta = workspace:FindFirstChild("Carros")
+	if pasta then
+		for _, m in ipairs(pasta:GetChildren()) do
+			if m ~= carro and m.PrimaryPart then
+				velOutros[m] = m.PrimaryPart.AssemblyLinearVelocity
+			end
+		end
+	end
+
 	-- caiu no rio ou no lago, ficou de ponta-cabeça ou pediu para desvirar
-	if naAgua(chassi.Position) or chassi.Position.Y < -6 * S then
-		voltarParaRua("Caiu na água! 🌊")
+	local agua = naAgua(chassi.Position)
+	if agua or chassi.Position.Y < -6 * S then
+		if workspace:GetAttribute("Estado") == "jogo" then
+			if not caiuNaAgua then
+				caiuNaAgua = true
+				local x, z = chassi.Position.X / S, chassi.Position.Z / S
+				rBatida:FireServer("agua", x < margemX(z) - 1 and "rio" or "lago", 0, 0, nil)
+			end
+		else
+			voltarParaRua("Caiu na água! 🌊")
+		end
 	elseif pedidoReset then
 		pedidoReset = false
 		desvirar()
