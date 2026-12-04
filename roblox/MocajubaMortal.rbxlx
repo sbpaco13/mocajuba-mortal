@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R8 · etapa 2 (combate)"
+Config.VERSAO = "R9 · etapa 2 (combate)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -2747,9 +2747,13 @@ local paredeVisual = Instance.new("Folder")
 paredeVisual.Name = "ZonaVisual"
 paredeVisual.Parent = workspace
 local paredes, brasas = {}, {}
+local camadas = {}   -- [i] = { baixa, media, alta }
 -- texturas de partícula que já vêm com o Roblox (não precisa enviar imagem)
 local TEX_FUMACA = "rbxasset://textures/particles/smoke_main.dds"
 local TEX_FOGO = "rbxasset://textures/particles/fire_main.dds"
+local CELULAR = UserInputService.TouchEnabled
+-- três faixas de fumaça: densa embaixo, rala em cima (altura em metros, transparência)
+local FAIXAS = { { 0, 12, 0.3 }, { 12, 26, 0.5 }, { 26, 44, 0.72 } }
 local function seq(pares)
 	local t = {}
 	for _, q in ipairs(pares) do
@@ -2757,53 +2761,55 @@ local function seq(pares)
 	end
 	return NumberSequence.new(t)
 end
-for i = 1, N do
-	-- coluna de fumaça: parede bem clarinha + nuvens subindo de dentro dela
+local function pecaZona(cor, transp, material)
 	local p = Instance.new("Part")
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
-	p.Material = Enum.Material.SmoothPlastic
-	p.Color = Color3.fromRGB(96, 86, 78)
-	p.Transparency = 0.82
+	p.Material = material or Enum.Material.SmoothPlastic
+	p.Color = cor
+	p.Transparency = transp
 	p.Parent = paredeVisual
-	paredes[i] = p
+	return p
+end
+for i = 1, N do
+	camadas[i] = {}
+	for k, f in ipairs(FAIXAS) do
+		camadas[i][k] = pecaZona(k == 1 and Color3.fromRGB(104, 92, 84) or Color3.fromRGB(118, 110, 104), f[3])
+	end
+	paredes[i] = camadas[i][1]
+	-- nuvens grossas saindo da faixa de baixo e subindo
 	local fumaca = Instance.new("ParticleEmitter")
 	fumaca.Name = "Fumaca"
 	fumaca.Texture = TEX_FUMACA
 	fumaca.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 110, 80)),
-		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(118, 108, 100)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 144, 138)),
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(140, 100, 72)),
+		ColorSequenceKeypoint.new(0.3, Color3.fromRGB(104, 96, 90)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(140, 134, 128)),
 	})
-	fumaca.Size = seq({ { 0, 22 }, { 1, 48 } })
-	fumaca.Transparency = seq({ { 0, 1 }, { 0.15, 0.35 }, { 0.7, 0.55 }, { 1, 1 } })
-	fumaca.Lifetime = NumberRange.new(4, 6)
-	fumaca.Speed = NumberRange.new(4, 9)
-	fumaca.SpreadAngle = Vector2.new(25, 25)
+	fumaca.Size = seq({ { 0, 35 }, { 1, 85 } })
+	fumaca.Transparency = seq({ { 0, 1 }, { 0.12, 0.12 }, { 0.7, 0.35 }, { 1, 1 } })
+	fumaca.Lifetime = NumberRange.new(4, 7)
+	fumaca.Speed = NumberRange.new(6, 12)
+	fumaca.SpreadAngle = Vector2.new(20, 20)
 	fumaca.Rotation = NumberRange.new(0, 360)
-	fumaca.RotSpeed = NumberRange.new(-15, 15)
+	fumaca.RotSpeed = NumberRange.new(-12, 12)
 	fumaca.EmissionDirection = Enum.NormalId.Top
 	fumaca.Shape = Enum.ParticleEmitterShape.Box
 	fumaca.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
-	fumaca.LightInfluence = 0.6
+	fumaca.LightInfluence = 0.3
 	fumaca.Rate = 0
-	fumaca.Parent = p
+	fumaca.Parent = camadas[i][1]
 	-- base da queimada: faixa alaranjada + brasas subindo
-	local b = Instance.new("Part")
-	b.Anchored, b.CanCollide, b.CanQuery, b.CanTouch, b.CastShadow = true, false, false, false, false
-	b.Material = Enum.Material.Neon
-	b.Color = Color3.fromRGB(255, 110, 30)
-	b.Transparency = 0.75
-	b.Parent = paredeVisual
+	local b = pecaZona(Color3.fromRGB(255, 110, 30), 0.6, Enum.Material.Neon)
 	brasas[i] = b
 	local fogo = Instance.new("ParticleEmitter")
 	fogo.Name = "Brasa"
 	fogo.Texture = TEX_FOGO
 	fogo.Color = ColorSequence.new(Color3.fromRGB(255, 150, 50), Color3.fromRGB(255, 70, 20))
 	fogo.LightEmission = 1
-	fogo.Size = seq({ { 0, 3 }, { 1, 0.5 } })
-	fogo.Transparency = seq({ { 0, 0.2 }, { 1, 1 } })
-	fogo.Lifetime = NumberRange.new(0.8, 1.6)
-	fogo.Speed = NumberRange.new(6, 14)
+	fogo.Size = seq({ { 0, 4 }, { 1, 0.8 } })
+	fogo.Transparency = seq({ { 0, 0.1 }, { 1, 1 } })
+	fogo.Lifetime = NumberRange.new(0.8, 1.8)
+	fogo.Speed = NumberRange.new(8, 18)
 	fogo.SpreadAngle = Vector2.new(30, 30)
 	fogo.EmissionDirection = Enum.NormalId.Top
 	fogo.Shape = Enum.ParticleEmitterShape.Box
@@ -2820,26 +2826,29 @@ local function desenharZona(cx, cz, r)
 	local R = math.max(r, 0.5) * S
 	local larg = 2 * math.pi * R / N * 1.04
 	larguraSeg = math.min(larg, 2000)
-	local alt = 38 * S
 	for i = 1, N do
 		local a = (i - 0.5) / N * 2 * math.pi
 		local pos = Vector3.new(cx * S + math.cos(a) * R, 0, cz * S + math.sin(a) * R)
 		local cf = CFrame.lookAt(pos, pos + Vector3.new(math.cos(a), 0, math.sin(a)))
-		paredes[i].Size = Vector3.new(larguraSeg, alt, 6)
-		paredes[i].CFrame = cf + Vector3.new(0, alt / 2 + 2 * S, 0)
-		brasas[i].Size = Vector3.new(larguraSeg, 2 * S, 3)
+		for k, f in ipairs(FAIXAS) do
+			local alt = (f[2] - f[1]) * S
+			camadas[i][k].Size = Vector3.new(larguraSeg, alt, 8 - k * 2)
+			camadas[i][k].CFrame = cf + Vector3.new(0, f[1] * S + alt / 2, 0)
+		end
+		brasas[i].Size = Vector3.new(larguraSeg, 2 * S, 10)
 		brasas[i].CFrame = cf + Vector3.new(0, 1 * S, 0)
 	end
 end
--- só solta fumaça nos trechos perto da câmera (economiza o celular)
+-- solta fumaça só nos trechos perto da câmera (no celular, metade)
 local function ajustarFumaca(camPos)
+	local fator = CELULAR and 0.5 or 1
 	for i = 1, N do
 		local d = (paredes[i].Position - Vector3.new(camPos.X, paredes[i].Position.Y, camPos.Z)).Magnitude
-		local perto = d < 700
+		local perto = d < 900
 		local f, g = paredes[i]:FindFirstChild("Fumaca"), brasas[i]:FindFirstChild("Brasa")
 		if f and g then
-			f.Rate = perto and math.clamp(larguraSeg / 28, 0.5, 14) or 0
-			g.Rate = perto and math.clamp(larguraSeg / 10, 1, 30) or 0
+			f.Rate = perto and math.clamp(larguraSeg / 12, 2, 30) * fator or 0
+			g.Rate = perto and math.clamp(larguraSeg / 6, 2, 45) * fator or 0
 		end
 	end
 end
