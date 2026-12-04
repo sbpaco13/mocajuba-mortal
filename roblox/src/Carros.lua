@@ -361,14 +361,32 @@ function Carros.efeito(modelo, tipo, ligado)
 	grupo.Name = nome
 	grupo.Parent = modelo
 	if tipo == "escudo" then
-		local b = pecaEfeito(modelo, "Bolha", Vector3.new(W * 1.5, W * 1.25, L * 1.15), CFrame.new(0, 1.2, 0), Color3.fromRGB(77, 255, 195), Enum.Material.ForceField, { Shape = Enum.PartType.Ball, Transparency = 0.2 })
-		b.Parent = grupo
+		-- bolha que cobre o carro inteiro (a bola do Roblox usa uma medida só)
+		local d = L * 1.25
+		local bolha = pecaEfeito(modelo, "Bolha", Vector3.new(d, d, d), CFrame.new(0, 1.2, 0), Color3.fromRGB(77, 255, 195), Enum.Material.ForceField, { Shape = Enum.PartType.Ball, Transparency = 0.15 })
+		bolha.Parent = grupo
 	elseif tipo == "espinhos" then
+		-- aríete alto e largo, para aparecer com a câmera atrás do carro
 		local aco = Color3.fromRGB(216, 221, 226)
-		local barra = pecaEfeito(modelo, "Barra", Vector3.new(W * 1.02, 0.5, 0.5), CFrame.new(0, 0.3, -L / 2 - 0.3), Color3.fromRGB(60, 62, 66), Enum.Material.DiamondPlate)
+		local escuro = Color3.fromRGB(60, 62, 66)
+		local z0 = -L / 2 - 0.6
+		local barra = pecaEfeito(modelo, "Barra", Vector3.new(W * 1.25, 0.9, 0.9), CFrame.new(0, 1.0, z0), escuro, Enum.Material.DiamondPlate)
 		barra.Parent = grupo
+		local barra2 = pecaEfeito(modelo, "Barra2", Vector3.new(W * 1.1, 0.7, 0.7), CFrame.new(0, 2.6, z0 + 0.6), escuro, Enum.Material.DiamondPlate)
+		barra2.Parent = grupo
+		for _, sx in ipairs({ -1, 1 }) do
+			local poste = pecaEfeito(modelo, "Poste", Vector3.new(0.6, 2.2, 0.6), CFrame.new(sx * W * 0.45, 1.8, z0 + 0.3), escuro, Enum.Material.DiamondPlate)
+			poste.Parent = grupo
+			-- pontas saindo pelos lados (aparecem vistas de trás)
+			local lateral = pecaEfeito(modelo, "EspinhoLado", Vector3.new(3.2, 0.8, 0.8), CFrame.new(sx * (W * 0.62 + 1.4), 1.0, z0) * CFrame.Angles(math.rad(45), 0, 0), aco, Enum.Material.Metal)
+			lateral.Parent = grupo
+		end
 		for k = -2, 2 do
-			local ponta = pecaEfeito(modelo, "Espinho", Vector3.new(0.5, 0.5, 1.6), CFrame.new(k * W * 0.2, 0.3, -L / 2 - 1.2) * CFrame.Angles(0, 0, math.rad(45)), aco, Enum.Material.Metal)
+			local ponta = pecaEfeito(modelo, "Espinho", Vector3.new(0.85, 0.85, 3.2), CFrame.new(k * W * 0.24, 1.0, z0 - 1.8) * CFrame.Angles(0, 0, math.rad(45)), aco, Enum.Material.Metal)
+			ponta.Parent = grupo
+		end
+		for k = -1, 1 do
+			local ponta = pecaEfeito(modelo, "EspinhoAlto", Vector3.new(0.7, 0.7, 2.6), CFrame.new(k * W * 0.3, 2.6, z0 - 1.0) * CFrame.Angles(0, 0, math.rad(45)), aco, Enum.Material.Metal)
 			ponta.Parent = grupo
 		end
 	elseif tipo == "nitro" then

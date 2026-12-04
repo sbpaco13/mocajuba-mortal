@@ -4,8 +4,10 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local S = Config.S
 local player = Players.LocalPlayer
 local Remotos = ReplicatedStorage:WaitForChild("Remotos")
@@ -148,7 +150,126 @@ Remotos:WaitForChild("Toast").OnClientEvent:Connect(function(t)
 	end)
 end)
 
-local feed = caixa({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 70), Size = UDim2.fromOffset(330, 200), BackgroundTransparency = 1 })
+---------------------------------------------------------------- radar (canto superior direito): ruas, rio, fumaça, carros e itens
+local TAM = UserInputService.TouchEnabled and 170 or 230   -- tamanho do radar em pixels
+local ESC = TAM / 420                                       -- pixels por metro (mostra ~420 m)
+-- CanvasGroup recorta também as peças giradas (as ruas), coisa que um Frame comum não faz
+local radar = Instance.new("CanvasGroup")
+radar.AnchorPoint = Vector2.new(1, 0)
+radar.Position = UDim2.new(1, -16, 0, 70)
+radar.Size = UDim2.fromOffset(TAM, TAM)
+radar.BackgroundColor3 = Color3.fromRGB(84, 112, 62)
+radar.BorderSizePixel = 0
+radar.Parent = gui
+arredondar(radar, 14)
+local bordaRadar = Instance.new("UIStroke")
+bordaRadar.Color = Color3.fromRGB(20, 18, 17)
+bordaRadar.Thickness = 3
+bordaRadar.Parent = radar
+local mundo = caixa({ Parent = radar, Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 })
+local function retangulo(x0, z0, x1, z1, cor)
+	caixa({ Parent = mundo, Position = UDim2.fromOffset(x0 * ESC, z0 * ESC), Size = UDim2.fromOffset((x1 - x0) * ESC + 1, (z1 - z0) * ESC + 1), BackgroundColor3 = cor })
+end
+local function segmento(ax, az, bx, bz, larg, cor)
+	local L = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+	if L < 0.05 then
+		return
+	end
+	local f = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((ax + bx) / 2 * ESC, (az + bz) / 2 * ESC), Size = UDim2.fromOffset(L * ESC + larg * ESC, math.max(2, larg * ESC)), BackgroundColor3 = cor })
+	f.Rotation = math.deg(math.atan2(bz - az, bx - ax))
+end
+do
+	-- rio: faixas a oeste da margem
+	local SH = M.sh
+	local function margemX(z)
+		if z <= SH[1][2] then
+			return SH[1][1]
+		end
+		for i = 2, #SH do
+			if z <= SH[i][2] then
+				local a, b = SH[i - 1], SH[i]
+				local dz = b[2] - a[2]
+				return a[1] + (b[1] - a[1]) * (z - a[2]) / (dz ~= 0 and dz or 1)
+			end
+		end
+		return SH[#SH][1]
+	end
+	local rio = Color3.fromRGB(76, 110, 120)
+	for z = -1000, 900, 8 do
+		retangulo(-1600, z, margemX(z + 4), z + 8, rio)
+	end
+	for _, pol in ipairs(M.polys) do
+		local pts = pol[3]
+		local n = #pts / 2
+		local zmin, zmax = math.huge, -math.huge
+		for i = 1, n do
+			zmin, zmax = math.min(zmin, pts[2 * i]), math.max(zmax, pts[2 * i])
+		end
+		local cor = pol[1] == "water" and rio or pol[1] == "park" and Color3.fromRGB(110, 150, 76) or Color3.fromRGB(170, 160, 146)
+		for z = zmin + 2, zmax, 4 do
+			local xs = {}
+			for i = 1, n do
+				local j = (i % n) + 1
+				local xi, zi, xj, zj = pts[2 * i - 1], pts[2 * i], pts[2 * j - 1], pts[2 * j]
+				if (zi > z) ~= (zj > z) then
+					table.insert(xs, xi + (xj - xi) * (z - zi) / (zj - zi))
+				end
+			end
+			table.sort(xs)
+			for k = 1, #xs - 1, 2 do
+				retangulo(xs[k], z - 2, xs[k + 1], z + 2, cor)
+			end
+		end
+	end
+	local PISO = { Color3.fromRGB(70, 72, 76), Color3.fromRGB(150, 140, 128), Color3.fromRGB(184, 128, 84) }
+	for _, r in ipairs(M.roads) do
+		local pts = r[4]
+		for i = 1, #pts / 2 - 1 do
+			segmento(pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2], r[2] * 2, PISO[r[1]] or PISO[1])
+		end
+	end
+end
+local function circulo(cor, espessura)
+	local f = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 5 })
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = f
+	local st = Instance.new("UIStroke")
+	st.Color = cor
+	st.Thickness = espessura
+	st.Parent = f
+	return f
+end
+-- área com fumaça: um anel bem grosso em volta do círculo escurece tudo o que está fora da zona
+local NEVOA = TAM * 3
+local nevoa = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 4 })
+do
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0.5, 0)
+	c.Parent = nevoa
+	local st = Instance.new("UIStroke")
+	st.Color = Color3.fromRGB(62, 48, 40)
+	st.Transparency = 0.25
+	st.Thickness = NEVOA
+	st.Parent = nevoa
+end
+local circAtual = circulo(LARANJA, 4)
+local circProx = circulo(Color3.new(1, 1, 1), 2)
+local eu = texto({ Parent = radar, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(18, 18), Text = "▲", TextColor3 = LARANJA, ZIndex = 8 })
+local marcas = {}
+local function marca(i, cor, tam)
+	local f = marcas[i]
+	if not f then
+		f = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 7 })
+		marcas[i] = f
+	end
+	f.BackgroundColor3 = cor
+	f.Size = UDim2.fromOffset(tam, tam)
+	f.Visible = true
+	return f
+end
+
+local feed = caixa({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 80 + TAM), Size = UDim2.fromOffset(330, 200), BackgroundTransparency = 1 })
 local lista = Instance.new("UIListLayout")
 lista.HorizontalAlignment = Enum.HorizontalAlignment.Right
 lista.Padding = UDim.new(0, 4)
@@ -369,6 +490,53 @@ RunService.RenderStepped:Connect(function()
 		zonaTxt.Text = ""
 		seta.Visible = false
 		fumacaTela.BackgroundTransparency = 1
+	end
+
+	-- radar: centraliza no carro que está sendo seguido
+	do
+		local alvo = cam.CameraSubject
+		local pos = alvo and alvo:IsA("BasePart") and alvo.Position or cam.Focus.Position
+		local px, pz = pos.X / S, pos.Z / S
+		mundo.Position = UDim2.fromOffset(TAM / 2 - px * ESC, TAM / 2 - pz * ESC)
+		local look = alvo and alvo:IsA("BasePart") and alvo.CFrame.LookVector or cam.CFrame.LookVector
+		eu.Rotation = math.deg(math.atan2(look.X, -look.Z))
+		if zona:GetAttribute("Ativa") then
+			local zx, zz = zona:GetAttribute("X") or 0, zona:GetAttribute("Z") or 0
+			local r, prox = zona:GetAttribute("Raio") or 0, zona:GetAttribute("Proximo") or 0
+			circAtual.Visible = true
+			nevoa.Visible = true
+			nevoa.Position = UDim2.fromOffset(zx * ESC, zz * ESC)
+			nevoa.Size = UDim2.fromOffset(2 * r * ESC + NEVOA, 2 * r * ESC + NEVOA)   -- a borda interna do anel fica exatamente no raio
+			circAtual.Position = UDim2.fromOffset(zx * ESC, zz * ESC)
+			circAtual.Size = UDim2.fromOffset(2 * r * ESC, 2 * r * ESC)
+			circProx.Visible = prox > 0 and prox < r - 1
+			circProx.Position = circAtual.Position
+			circProx.Size = UDim2.fromOffset(2 * prox * ESC, 2 * prox * ESC)
+		else
+			circAtual.Visible, circProx.Visible, nevoa.Visible = false, false, false
+		end
+		local n = 0
+		local pasta = workspace:FindFirstChild("Carros")
+		for _, c in ipairs(pasta and pasta:GetChildren() or {}) do
+			if c.PrimaryPart and not c:GetAttribute("Morto") and c ~= m then
+				n += 1
+				local f = marca(n, Color3.fromRGB(235, 50, 45), 9)
+				f.Position = UDim2.fromOffset(c.PrimaryPart.Position.X / S * ESC, c.PrimaryPart.Position.Z / S * ESC)
+			end
+		end
+		local itensR = workspace:FindFirstChild("Itens")
+		for _, it in ipairs(itensR and itensR:GetChildren() or {}) do
+			local base = it:GetAttribute("Base")
+			local tipo = string.sub(it.Name, 6)
+			if base and Config.ITENS[tipo] then
+				n += 1
+				local f = marca(n, Config.ITENS[tipo].cor, 6)
+				f.Position = UDim2.fromOffset(base.X / S * ESC, base.Z / S * ESC)
+			end
+		end
+		for i = n + 1, #marcas do
+			marcas[i].Visible = false
+		end
 	end
 
 	-- caixas de item girando e flutuando

@@ -260,12 +260,10 @@ morrer = function(m, causa)
 	fumaca.Parent = ch
 	task.delay(3.5, function()
 		if dono and Carros.de(dono) == m then
-			if workspace:GetAttribute("Modo") == "treino" and estado() == "jogo" then
-				respawnar(dono)
-			else
+			if workspace:GetAttribute("Modo") ~= "treino" then
 				Carros.remover(dono)
 				Carros.mandarParaCamarote(dono)
-			end
+			end   -- no treino a carcaça fica até a próxima partida começar
 		elseif m.Parent then
 			m:Destroy()
 		end
@@ -889,11 +887,16 @@ local function loopRodadas()
 					task.wait(2)
 					break
 				end
-				if Z.fase == "total" then
+				if #carrosVivos() == 0 then   -- no treino, quando o carro é destruído começa uma partida nova
 					fimTotal = fimTotal or os.clock()
-					if os.clock() - fimTotal > 8 then
+					if os.clock() - fimTotal > 3.5 then
+						definirEstado("fim")
+						rAviso:FireAllClients("FIM DE JOGO", "nova partida em instantes")
+						task.wait(3)
 						break
 					end
+				else
+					fimTotal = nil
 				end
 			else
 				local vivos = carrosVivos()

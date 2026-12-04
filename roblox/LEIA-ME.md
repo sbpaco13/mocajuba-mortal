@@ -23,6 +23,7 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
   - Sozinho é modo treino, e o carro renasce.
 - **Água:** cair no rio ou no lago elimina o carro.
 - **Placar:** a lista de jogadores mostra "Vitórias" e "Destruições".
+- **Radar:** minimapa no canto superior direito com ruas, rio, carros, caixas e a fumaça (a área fora da zona fica escurecida).
 - **Usar a arma:**
   - Computador: `F` ou clique.
   - Celular: botão **USAR**.
