@@ -146,6 +146,9 @@ local carro, chassi, banco
 local molas, tracao
 local raio = RaycastParams.new()
 raio.FilterType = Enum.RaycastFilterType.Exclude
+local paredeParams = RaycastParams.new()
+paredeParams.FilterType = Enum.RaycastFilterType.Exclude
+paredeParams.RespectCanCollide = true
 local virado = 0
 local pedidoReset = false
 local compressao = { 0, 0, 0, 0 }
@@ -185,6 +188,16 @@ local function prepararCarro(m)
 	CURVA = m:GetAttribute("Curva") or 2.4
 	ADER = m:GetAttribute("Aderencia") or 9
 	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
+	local ignorar = { m }
+	local mapa = workspace:FindFirstChild("Mapa")
+	-- a borda invisível do mapa só segura o carro, não machuca
+	local extras = { player.Character or false, workspace:FindFirstChild("Itens") or false, workspace:FindFirstChild("Armas") or false, workspace:FindFirstChild("Carros") or false, mapa and mapa:FindFirstChild("Limites") or false }
+	for _, x in ipairs(extras) do
+		if x then
+			table.insert(ignorar, x)
+		end
+	end
+	paredeParams.FilterDescendantsInstances = ignorar
 	velAnt = nil
 	caiuNaAgua = false
 	-- encostou em outro carro: guarda para medir a batida
@@ -374,9 +387,17 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 		end
-		if not bateuCarro and queda > 2.2 * S and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
-			avisado.parede = os.clock()
-			rBatida:FireServer("parede", queda / S, 0, 0, nil)
+		-- batida em parede: só vale se houver mesmo algo sólido e "de pé" na frente do carro
+		-- (evita dano falso por engasgo da física, emenda do asfalto ou queda de quadros)
+		if not bateuCarro and queda > 2.2 * S and dt < 0.1 and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
+			local dir = plana.Unit
+			local alcance = (carro:GetAttribute("Comprimento") or 4) * S * 0.5 + plana.Magnitude * dt * 2 + 2
+			local origem = chassi.Position + Vector3.new(0, 0.6, 0)
+			local achou = workspace:Spherecast(origem, 0.9, dir * alcance, paredeParams)
+			if achou and math.abs(achou.Normal.Y) < 0.6 then
+				avisado.parede = os.clock()
+				rBatida:FireServer("parede", queda / S, 0, 0, nil)
+			end
 		end
 	end
 	velAnt = vLin

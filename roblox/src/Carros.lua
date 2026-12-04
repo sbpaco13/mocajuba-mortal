@@ -98,7 +98,7 @@ local function montarCarro(tipo, corOpcional)
 	---------------------------------------------------------------- carroceria comum (conversível)
 	local altCorpo = cint - (base + E.saia * S * 0.4)
 	peca("Saia", Vector3.new(W * 0.98, E.saia * S, L * 0.92), CFrame.new(0, base + E.saia * S / 2, 0), PRETO)
-	peca("Corpo", Vector3.new(W, altCorpo, L), CFrame.new(0, cint - altCorpo / 2, 0), cor, LISO, { CanCollide = true })
+	peca("Corpo", Vector3.new(W, altCorpo, L), CFrame.new(0, cint - altCorpo / 2, 0), cor, LISO)   -- só visual; quem bate é o chassi
 	local capoL = L * 0.3
 	peca("Capo", Vector3.new(W * 0.96, 0.5, capoL), CFrame.new(0, cint + 0.15, fz + capoL / 2 + 0.2) * CFrame.Angles(math.rad(-E.capo), 0, 0), cor)
 	peca("Tampa", Vector3.new(W * 0.96, 0.4, L * 0.2), CFrame.new(0, cint + 0.1, tz - L * 0.1 - 0.1), cor)

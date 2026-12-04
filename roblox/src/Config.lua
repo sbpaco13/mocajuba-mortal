@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R11 · etapa 3 (carros)"
+Config.VERSAO = "R12 · etapa 3 (carros)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5

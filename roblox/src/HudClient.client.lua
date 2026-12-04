@@ -258,6 +258,8 @@ do
 end
 local circAtual = circulo(LARANJA, 4)
 local circProx = circulo(Color3.new(1, 1, 1), 2)
+-- aviso no pé do radar quando a fumaça ainda está longe (fora do que o radar mostra)
+local fumacaLonge = texto({ Parent = radar, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.new(1, -12, 0, math.floor(TAM * 0.085)), Text = "", TextColor3 = Color3.fromRGB(255, 196, 140), ZIndex = 9, Visible = false })
 local eu = texto({ Parent = radar, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(18, 18), Text = "▲", TextColor3 = LARANJA, ZIndex = 8 })
 local marcas = {}
 local function marca(i, cor, tam)
@@ -594,8 +596,16 @@ RunService.RenderStepped:Connect(function()
 			circProx.Visible = prox > 0 and prox < r - 1
 			circProx.Position = circAtual.Position
 			circProx.Size = UDim2.fromOffset(2 * prox * ESC, 2 * prox * ESC)
+			-- distância até a fumaça; se ela está além da borda do radar, avisa embaixo
+			local ate = r - math.sqrt((px - zx) ^ 2 + (pz - zz) ^ 2)
+			local longe = ate > (TAM / 2) / ESC
+			fumacaLonge.Visible = longe
+			if longe then
+				fumacaLonge.Text = ("🔥 fumaça a %d m"):format(math.floor(ate / 10 + 0.5) * 10)
+			end
 		else
 			circAtual.Visible, circProx.Visible, nevoa.Visible = false, false, false
+			fumacaLonge.Visible = false
 		end
 		local n = 0
 		local pasta = workspace:FindFirstChild("Carros")

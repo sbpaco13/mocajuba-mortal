@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R11 · etapa 3 (carros)"
+Config.VERSAO = "R12 · etapa 3 (carros)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -205,7 +205,7 @@ local function montarCarro(tipo, corOpcional)
 	---------------------------------------------------------------- carroceria comum (conversível)
 	local altCorpo = cint - (base + E.saia * S * 0.4)
 	peca("Saia", Vector3.new(W * 0.98, E.saia * S, L * 0.92), CFrame.new(0, base + E.saia * S / 2, 0), PRETO)
-	peca("Corpo", Vector3.new(W, altCorpo, L), CFrame.new(0, cint - altCorpo / 2, 0), cor, LISO, { CanCollide = true })
+	peca("Corpo", Vector3.new(W, altCorpo, L), CFrame.new(0, cint - altCorpo / 2, 0), cor, LISO)   -- só visual; quem bate é o chassi
 	local capoL = L * 0.3
 	peca("Capo", Vector3.new(W * 0.96, 0.5, capoL), CFrame.new(0, cint + 0.15, fz + capoL / 2 + 0.2) * CFrame.Angles(math.rad(-E.capo), 0, 0), cor)
 	peca("Tampa", Vector3.new(W * 0.96, 0.4, L * 0.2), CFrame.new(0, cint + 0.1, tz - L * 0.1 - 0.1), cor)
@@ -2333,6 +2333,9 @@ local carro, chassi, banco
 local molas, tracao
 local raio = RaycastParams.new()
 raio.FilterType = Enum.RaycastFilterType.Exclude
+local paredeParams = RaycastParams.new()
+paredeParams.FilterType = Enum.RaycastFilterType.Exclude
+paredeParams.RespectCanCollide = true
 local virado = 0
 local pedidoReset = false
 local compressao = { 0, 0, 0, 0 }
@@ -2372,6 +2375,16 @@ local function prepararCarro(m)
 	CURVA = m:GetAttribute("Curva") or 2.4
 	ADER = m:GetAttribute("Aderencia") or 9
 	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
+	local ignorar = { m }
+	local mapa = workspace:FindFirstChild("Mapa")
+	-- a borda invisível do mapa só segura o carro, não machuca
+	local extras = { player.Character or false, workspace:FindFirstChild("Itens") or false, workspace:FindFirstChild("Armas") or false, workspace:FindFirstChild("Carros") or false, mapa and mapa:FindFirstChild("Limites") or false }
+	for _, x in ipairs(extras) do
+		if x then
+			table.insert(ignorar, x)
+		end
+	end
+	paredeParams.FilterDescendantsInstances = ignorar
 	velAnt = nil
 	caiuNaAgua = false
 	-- encostou em outro carro: guarda para medir a batida
@@ -2561,9 +2574,17 @@ RunService.Heartbeat:Connect(function(dt)
 				end
 			end
 		end
-		if not bateuCarro and queda > 2.2 * S and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
-			avisado.parede = os.clock()
-			rBatida:FireServer("parede", queda / S, 0, 0, nil)
+		-- batida em parede: só vale se houver mesmo algo sólido e "de pé" na frente do carro
+		-- (evita dano falso por engasgo da física, emenda do asfalto ou queda de quadros)
+		if not bateuCarro and queda > 2.2 * S and dt < 0.1 and (not avisado.parede or os.clock() - avisado.parede > 0.4) then
+			local dir = plana.Unit
+			local alcance = (carro:GetAttribute("Comprimento") or 4) * S * 0.5 + plana.Magnitude * dt * 2 + 2
+			local origem = chassi.Position + Vector3.new(0, 0.6, 0)
+			local achou = workspace:Spherecast(origem, 0.9, dir * alcance, paredeParams)
+			if achou and math.abs(achou.Normal.Y) < 0.6 then
+				avisado.parede = os.clock()
+				rBatida:FireServer("parede", queda / S, 0, 0, nil)
+			end
 		end
 	end
 	velAnt = vLin
@@ -3108,6 +3129,8 @@ do
 end
 local circAtual = circulo(LARANJA, 4)
 local circProx = circulo(Color3.new(1, 1, 1), 2)
+-- aviso no pé do radar quando a fumaça ainda está longe (fora do que o radar mostra)
+local fumacaLonge = texto({ Parent = radar, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -4), Size = UDim2.new(1, -12, 0, math.floor(TAM * 0.085)), Text = "", TextColor3 = Color3.fromRGB(255, 196, 140), ZIndex = 9, Visible = false })
 local eu = texto({ Parent = radar, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(18, 18), Text = "▲", TextColor3 = LARANJA, ZIndex = 8 })
 local marcas = {}
 local function marca(i, cor, tam)
@@ -3444,8 +3467,16 @@ RunService.RenderStepped:Connect(function()
 			circProx.Visible = prox > 0 and prox < r - 1
 			circProx.Position = circAtual.Position
 			circProx.Size = UDim2.fromOffset(2 * prox * ESC, 2 * prox * ESC)
+			-- distância até a fumaça; se ela está além da borda do radar, avisa embaixo
+			local ate = r - math.sqrt((px - zx) ^ 2 + (pz - zz) ^ 2)
+			local longe = ate > (TAM / 2) / ESC
+			fumacaLonge.Visible = longe
+			if longe then
+				fumacaLonge.Text = ("🔥 fumaça a %d m"):format(math.floor(ate / 10 + 0.5) * 10)
+			end
 		else
 			circAtual.Visible, circProx.Visible, nevoa.Visible = false, false, false
+			fumacaLonge.Visible = false
 		end
 		local n = 0
 		local pasta = workspace:FindFirstChild("Carros")
