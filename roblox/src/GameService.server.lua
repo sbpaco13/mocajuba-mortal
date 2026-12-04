@@ -8,6 +8,7 @@ local Debris = game:GetService("Debris")
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local Carros = require(script.Parent:WaitForChild("Carros"))
+local Bots = require(script.Parent:WaitForChild("Bots"))
 local S = Config.S
 
 ---------------------------------------------------------------- canais de comunicação com os jogadores
@@ -205,9 +206,14 @@ local function explosao(pos, raioM, valor, autor, causa)
 			local k = 1 - dist / raioM
 			dano(m, valor * k ^ 0.6, autor, causa)
 			local dono = donoDe(m)
-			if dono and vivo(m) then
+			if vivo(m) then
 				local dir = dist > 0.1 and d.Unit or Vector3.new(0, 0, 1)
-				rEmpurrao:FireClient(dono, (dir * 18 * k + Vector3.new(0, 6 * k, 0)) * S / (m:GetAttribute("Massa") or 1))
+				local dv = (dir * 18 * k + Vector3.new(0, 6 * k, 0)) * S / (m:GetAttribute("Massa") or 1)
+				if dono then
+					rEmpurrao:FireClient(dono, dv)
+				elseif m:GetAttribute("Bot") then   -- carro de bot: a física é aqui no servidor
+					m.PrimaryPart:ApplyImpulse(dv * m.PrimaryPart.AssemblyMass)
+				end
 			end
 		end
 	end
@@ -233,12 +239,17 @@ morrer = function(m, causa)
 		rFeed:FireAllClients(("%s %s %s"):format(nomeDe(matador), ICONE[causaFinal] or "💥", nome))
 		somarPlacar(donoDe(matador), "Destruições")
 	else
-		local txt = causa == "zona" and "sumiu na fumaça 🔥" or causa == "rio" and "caiu no Tocantins 🌊" or causa == "lago" and "caiu no lago 🌊" or "bateu demais 💥"
+		local txt = causa == "zona" and "sumiu na fumaça 🔥" or causa == "rio" and "caiu no Tocantins 🌊" or causa == "lago" and "caiu no lago 🌊"
+			or causa == "mina" and "pisou na própria bomba 💣" or causa == "foguete" and "foi pego pelo próprio míssil 🚀" or "bateu demais 💥"
 		rFeed:FireAllClients(nome .. " " .. txt)
 	end
 	local dono = donoDe(m)
 	if dono then
-		local porQuem = (matador and matador ~= m) and ("destruído por " .. nomeDe(matador)) or (causa == "zona" and "ficou na fumaça" or (causa == "rio" or causa == "lago") and "caiu na água" or "bateu demais")
+		local porQuem = (matador and matador ~= m) and ("destruído por " .. nomeDe(matador)) or (causa == "zona" and "ficou na fumaça" or (causa == "rio" or causa == "lago") and "caiu na água"
+			or (causa == "mina" or causa == "foguete") and "a própria arma te pegou" or "bateu demais")
+		if workspace:GetAttribute("Modo") == "batalha" then
+			porQuem ..= ("  ·  %dº lugar"):format(#carrosVivos() + 1)
+		end
 		rAviso:FireClient(dono, "💥 ELIMINADO", porQuem)
 	end
 	-- carcaça queimada: escurece, pega fogo e some depois de alguns segundos
@@ -309,8 +320,7 @@ local function suave(t)
 	t = math.clamp(t, 0, 1)
 	return t * t * (3 - 2 * t)
 end
-rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
-	local m = Carros.de(player)
+local function processarBatida(m, id, tipo, a, b, c, outro)
 	if not vivo(m) or estado() ~= "jogo" then
 		return
 	end
@@ -321,7 +331,7 @@ rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
 	if type(a) ~= "number" or type(b) ~= "number" or a ~= a or b ~= b then
 		return
 	end
-	local chave = tostring(player.UserId) .. "|" .. tostring(outro)
+	local chave = tostring(id) .. "|" .. tostring(outro)
 	if ultimaBatida[chave] and os.clock() - ultimaBatida[chave] < 0.3 then
 		return
 	end
@@ -348,6 +358,9 @@ rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
 			dano(m, valor, nil, "batida")
 		end
 	end
+end
+rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
+	processarBatida(Carros.de(player), player.UserId, tipo, a, b, c, outro)
 end)
 
 -- míssil de metal com bico vermelho, duas faixas amarelas e quatro aletas (em pé, bico para cima)
@@ -942,9 +955,36 @@ local function atualizarTempos(dt)
 	end
 end
 
+---------------------------------------------------------------- bots: o que eles podem pedir ao jogo
+Bots.configurar({
+	dano = dano,
+	batida = processarBatida,
+	carrosVivos = carrosVivos,
+	dentroZona = dentroZona,
+	atirar = function(bot, apertado)
+		segurando[bot] = apertado
+		if apertado then
+			usarArma(bot)
+		end
+	end,
+	itens = function()
+		local t = {}
+		for _, it in ipairs(itens) do
+			if it.ativo then
+				table.insert(t, it)
+			end
+		end
+		return t
+	end,
+	zona = function()
+		return { ativa = Z.ativa, x = Z.x, z = Z.z, r = Z.r, prox = Z.prox, fase = Z.fase, resta = Z.resta }
+	end,
+})
+
 ---------------------------------------------------------------- laço principal do servidor
 local publicarT = 0
 RunService.Heartbeat:Connect(function(dt)
+	Bots.passo(dt, estado() == "jogo")
 	atualizarArmas(dt)
 	atualizarItens(dt)
 	atualizarTempos(dt)
@@ -995,15 +1035,22 @@ local function novaRodada()
 	for _, p in ipairs(Players:GetPlayers()) do
 		Carros.remover(p)
 	end
+	Bots.limpar()
 	limparArmas()
 	ultimoGolpe = {}
+	segurando = {}
 	local lista = jogadoresProntos()
-	local modo = #lista >= 2 and "batalha" or "treino"
+	local nBots = Config.BOTS.ativo and math.max(0, Config.BOTS.total - #lista) or 0
+	local modo = (#lista + nBots >= 2) and "batalha" or "treino"
 	workspace:SetAttribute("Modo", modo)
-	iniciarZona(#lista)
+	iniciarZona(#lista + nBots)
 	publicarZona()
 	prepararItens()
+	if nBots > 0 then
+		Bots.criar(nBots, true)
+	end
 	local prontos = 0
+	local subtitulo = nBots > 0 and ("você e mais " .. (#lista + nBots - 1) .. " carros: o último inteiro vence!") or "último carro inteiro vence!"
 	for _, p in ipairs(lista) do
 		task.spawn(function()
 			Carros.criar(p, Carros.escolherNascimento(), true, tipoDe(p))
@@ -1015,7 +1062,7 @@ local function novaRodada()
 		task.wait(0.2)
 	end
 	for _, n in ipairs({ "3", "2", "1" }) do
-		rAviso:FireAllClients(n, modo == "batalha" and "último carro inteiro vence!" or "modo treino: chame mais gente para a batalha")
+		rAviso:FireAllClients(n, modo == "batalha" and subtitulo or "modo treino: chame mais gente para a batalha")
 		task.wait(1)
 	end
 	rAviso:FireAllClients("VAI!", "")
@@ -1064,16 +1111,29 @@ local function loopRodadas()
 				end
 			else
 				local vivos = carrosVivos()
-				if #vivos <= 1 or agora < 2 then
+				local humanosVivos = 0
+				for _, m in ipairs(vivos) do
+					if donoDe(m) then
+						humanosVivos += 1
+					end
+				end
+				local comBots = #Bots.lista() > 0
+				-- com bots: se todas as pessoas já foram destruídas, não faz ninguém esperar a briga dos bots
+				if humanosVivos == 0 and comBots and #vivos > 1 then
+					fimTotal = fimTotal or os.clock()
+				else
+					fimTotal = nil
+				end
+				if #vivos <= 1 or (not comBots and agora < 2) or (fimTotal and os.clock() - fimTotal > 4) then
 					definirEstado("fim")
-					local venc = vivos[1]
-					if venc and agora >= 2 then
+					local venc = #vivos == 1 and vivos[1] or nil
+					if venc then
 						rAviso:FireAllClients("🏆 " .. nomeDe(venc) .. " VENCEU!", "nova partida em instantes")
 						somarPlacar(donoDe(venc), "Vitórias")
 					else
-						rAviso:FireAllClients("FIM DA PARTIDA", "nova partida em instantes")
+						rAviso:FireAllClients("FIM DA PARTIDA", ("sobraram %d carros · nova partida em instantes"):format(#vivos))
 					end
-					task.wait(7)
+					task.wait(6)
 					break
 				end
 			end
@@ -1104,4 +1164,11 @@ Players.PlayerRemoving:Connect(function(p)
 	segurando[p] = nil
 	escolhas[p] = nil
 	Carros.remover(p)
+end)
+
+-- quando chega gente durante uma batalha só com bots, a próxima partida começa logo
+Players.PlayerAdded:Connect(function()
+	if Config.BOTS.ativo and estado() == "jogo" and workspace:GetAttribute("Modo") == "batalha" then
+		rAviso:FireAllClients("CHEGOU GENTE!", "a próxima partida começa quando esta acabar")
+	end
 end)

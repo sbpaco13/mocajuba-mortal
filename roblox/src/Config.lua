@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R12 · etapa 3 (carros)"
+Config.VERSAO = "R13 · etapa 3 (bots)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -76,5 +76,8 @@ Config.ZONA = {
 	etapas = { { 40, 35, 330 }, { 30, 30, 190 }, { 25, 25, 105 }, { 20, 20, 50 }, { 15, 20, 0 } },
 	dps = { 2, 4, 7, 12, 20 },
 }
+
+-- bots: completam a sala até TOTAL carros (nível 1 = normal; menor = mais bonzinhos)
+Config.BOTS = { ativo = true, total = 8, nivel = 0.8 }
 
 return Config

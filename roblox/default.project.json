@@ -15,6 +15,9 @@
       },
       "MapData": {
         "$path": "src/MapData.lua"
+      },
+      "Fisica": {
+        "$path": "src/Fisica.lua"
       }
     },
     "ServerScriptService": {
@@ -27,6 +30,9 @@
       },
       "GameService": {
         "$path": "src/GameService.server.lua"
+      },
+      "Bots": {
+        "$path": "src/Bots.lua"
       }
     },
     "StarterPlayer": {

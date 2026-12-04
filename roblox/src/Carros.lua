@@ -466,8 +466,86 @@ function Carros.soltar(modelo, player)
 	local chassi = modelo:FindFirstChild("Chassi")
 	if chassi and chassi.Anchored then
 		chassi.Anchored = false
-		chassi:SetNetworkOwner(player)
+		-- carro de bot: a física fica no servidor
+		chassi:SetNetworkOwner((typeof(player) == "Instance") and player or nil)
 	end
+end
+
+-- piloto dos bots: bonequinho simples sentado no banco (cabeça, tronco, braços e boné)
+local PELES = { Color3.fromRGB(241, 194, 150), Color3.fromRGB(198, 140, 96), Color3.fromRGB(141, 92, 60), Color3.fromRGB(224, 172, 128) }
+local function montarPiloto(modelo, banco, corBone, corCamisa)
+	local function p(nome, tam, cfLocal, cor, forma, material)
+		local x = Instance.new("Part")
+		x.Name = nome
+		x.Size = tam
+		x.CFrame = banco.CFrame * cfLocal
+		x.Color = cor
+		x.Material = material or LISO
+		x.TopSurface, x.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		x.Massless, x.CanCollide, x.CanQuery, x.CanTouch, x.CastShadow = true, false, false, false, false
+		if forma then
+			x.Shape = forma
+		end
+		x.Parent = modelo
+		solda(banco, x)
+		return x
+	end
+	local pele = PELES[math.random(1, #PELES)]
+	p("PilotoTronco", Vector3.new(2, 2, 1), CFrame.new(0, 1.3, 0.1), corCamisa)
+	for _, sx in ipairs({ -1, 1 }) do   -- braços esticados até o volante
+		p("PilotoBraco", Vector3.new(0.6, 0.6, 1.9), CFrame.new(sx * 0.85, 1.65, -0.75) * CFrame.Angles(math.rad(-18), 0, 0), corCamisa)
+		p("PilotoMao", Vector3.new(0.55, 0.55, 0.55), CFrame.new(sx * 0.7, 1.35, -1.65), pele)
+	end
+	p("PilotoCabeca", Vector3.new(1.5, 1.5, 1.5), CFrame.new(0, 3.0, 0.05), pele, Enum.PartType.Ball)
+	p("PilotoOculos", Vector3.new(1.2, 0.3, 0.2), CFrame.new(0, 3.1, -0.68), Color3.fromRGB(20, 20, 22))
+	p("PilotoBone", Vector3.new(1.55, 0.45, 1.55), CFrame.new(0, 3.58, 0.05), corBone)
+	p("PilotoAba", Vector3.new(1.3, 0.14, 0.8), CFrame.new(0, 3.4, -0.8), corBone)
+end
+
+-- carro de bot: igual ao do jogador, sem avatar (o servidor dirige)
+function Carros.criarBot(bot, sp, travado, tipo, corCamisa)
+	Carros.remover(bot)
+	tipo = Config.CARROS[tipo or ""] and tipo or Config.CARRO_PADRAO
+	local modelo, chassi, banco = montarCarro(tipo)
+	modelo.Name = "Carro_" .. bot.Name
+	modelo:SetAttribute("Dono", bot.UserId)
+	modelo:SetAttribute("Bot", true)
+	modelo:SetAttribute("NomeJogador", bot.DisplayName)
+	modelo:SetAttribute("Vida", Config.CARROS[tipo].vida)
+	modelo:SetAttribute("VidaMax", Config.CARROS[tipo].vida)
+	modelo:SetAttribute("Volante", 0)
+	local camisa = corCamisa or Color3.fromRGB(240, 240, 236)
+	montarPiloto(modelo, banco, camisa:Lerp(Color3.new(0, 0, 0), 0.25), camisa)
+	local placa = Instance.new("BillboardGui")
+	placa.Name = "NomePlaca"
+	placa.Size = UDim2.fromOffset(200, 34)
+	placa.StudsOffset = Vector3.new(0, 7, 0)
+	placa.MaxDistance = 300
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBold
+	t.TextScaled = true
+	t.TextColor3 = Color3.fromRGB(255, 226, 180)
+	t.TextStrokeTransparency = 0.3
+	t.Text = bot.DisplayName
+	t.Parent = placa
+	placa.Parent = chassi
+	modelo:SetAttribute("Arma", "")
+	modelo:SetAttribute("ArmaTempo", 0)
+	modelo:SetAttribute("Municao", 0)
+	modelo:SetAttribute("Espinhos", 0)
+	modelo:SetAttribute("Nitro", 0)
+	modelo:SetAttribute("Escudo", 0)
+	local pos = Vector3.new(sp[1] * S, ALTURA_CHASSI + 1, sp[2] * S)
+	modelo:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(sp[3], 0, sp[4])))
+	chassi.Anchored = true
+	modelo.Parent = pastaCarros
+	carros[bot] = modelo
+	if not travado then
+		Carros.soltar(modelo, bot)
+	end
+	return modelo
 end
 
 ---------------------------------------------------------------- efeitos visuais dos poderes

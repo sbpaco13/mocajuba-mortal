@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local Fisica = require(ReplicatedStorage:WaitForChild("Fisica"))
 local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local S = Config.S
 local player = Players.LocalPlayer
@@ -13,11 +14,8 @@ local Remotos = ReplicatedStorage:WaitForChild("Remotos")
 local rBatida = Remotos:WaitForChild("Batida")
 local rEmpurrao = Remotos:WaitForChild("Empurrao")
 
-local ALTURA_CHASSI = 2.0
-local COMPRESSAO_REPOUSO = 0.6
-local CURSO = ALTURA_CHASSI + COMPRESSAO_REPOUSO   -- alcance do raio da suspensão
--- números do carro atual (lidos do modelo, que muda conforme o carro escolhido)
-local VMAX, ACEL, CURVA, ADER = 41 * S, 25 * S, 2.4, 9
+local ALTURA_CHASSI = Fisica.ALTURA_CHASSI
+local COMPRESSAO_REPOUSO = Fisica.COMPRESSAO_REPOUSO
 
 ---------------------------------------------------------------- água: rio (oeste da margem) e lago
 local SH = M.sh
@@ -143,15 +141,12 @@ botao.Parent = gui
 
 ---------------------------------------------------------------- carro do jogador
 local carro, chassi, banco
-local molas, tracao
-local raio = RaycastParams.new()
-raio.FilterType = Enum.RaycastFilterType.Exclude
+local st   -- estado da física do meu carro (módulo Fisica)
 local paredeParams = RaycastParams.new()
 paredeParams.FilterType = Enum.RaycastFilterType.Exclude
 paredeParams.RespectCanCollide = true
 local virado = 0
 local pedidoReset = false
-local compressao = { 0, 0, 0, 0 }
 local velAnt = nil          -- velocidade do meu carro no quadro anterior
 local velOutros = {}        -- velocidade dos outros carros no quadro anterior
 local contato = {}          -- [carro] = último toque
@@ -175,19 +170,7 @@ local function prepararCarro(m)
 	carro = m
 	chassi = m:WaitForChild("Chassi")
 	banco = m:WaitForChild("Banco")
-	molas = {}
-	for i = 1, 4 do
-		molas[i] = {
-			forca = chassi:WaitForChild("ForcaMola" .. i),
-			anexo = chassi:WaitForChild("Mola" .. i),
-		}
-	end
-	tracao = chassi:WaitForChild("Tracao")
-	VMAX = (m:GetAttribute("VelMax") or 36) * S
-	ACEL = (m:GetAttribute("Acel") or 22) * S
-	CURVA = m:GetAttribute("Curva") or 2.4
-	ADER = m:GetAttribute("Aderencia") or 9
-	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
+	st = Fisica.preparar(m, { m, player.Character or false, workspace:FindFirstChild("Itens") or false, workspace:FindFirstChild("Armas") or false })
 	local ignorar = { m }
 	local mapa = workspace:FindFirstChild("Mapa")
 	-- a borda invisível do mapa só segura o carro, não machuca
@@ -277,10 +260,6 @@ UserInputService.InputBegan:Connect(function(input, processado)
 end)
 
 ---------------------------------------------------------------- física arcade (a cada quadro, no aparelho do dono)
-local function limitar(v, a, b)
-	return math.max(a, math.min(b, v))
-end
-
 RunService.Heartbeat:Connect(function(dt)
 	if not carro or not carro.Parent then
 		local m = meuCarro()
@@ -291,77 +270,14 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	if banco.Occupant == nil or carro:GetAttribute("Morto") then
-		tracao.Force = Vector3.zero
-		for i = 1, 4 do
-			molas[i].forca.Force = Vector3.zero
-		end
+		Fisica.desligar(st)
 		return
 	end
 	dt = math.min(dt, 1 / 20)
-	local cf = chassi.CFrame
-	local up, frente, direita = cf.UpVector, cf.LookVector, cf.RightVector
-	local massa = chassi.AssemblyMass
-	local g = workspace.Gravity
+	local frente = chassi.CFrame.LookVector
+	local up = chassi.CFrame.UpVector
+	local v = Fisica.passo(st, dt, banco.ThrottleFloat, banco.SteerFloat)
 	local vLin = chassi.AssemblyLinearVelocity
-	local vAng = chassi.AssemblyAngularVelocity
-	local centro = chassi.AssemblyCenterOfMass
-
-	-- suspensão: um raio por roda
-	local k = massa * g / (4 * COMPRESSAO_REPOUSO)
-	local amort = 2 * 0.55 * math.sqrt(k * massa / 4)
-	local noChao = 0
-	for i = 1, 4 do
-		local mola = molas[i]
-		local ponto = mola.anexo.WorldPosition
-		local res = workspace:Raycast(ponto, -up * CURSO, raio)
-		if res then
-			local dist = (res.Position - ponto).Magnitude
-			local x = CURSO - dist
-			local vp = vLin + vAng:Cross(ponto - centro)
-			local f = math.max(0, k * x - amort * vp:Dot(up))
-			mola.forca.Force = up * f
-			compressao[i] = x
-			noChao += 1
-		else
-			mola.forca.Force = Vector3.zero
-			compressao[i] = 0
-		end
-	end
-
-	-- direção e tração
-	local nitro = (carro:GetAttribute("Nitro") or 0) > 0
-	local vmax = nitro and VMAX * 1.35 or VMAX
-	local acel = banco.ThrottleFloat
-	local volante = banco.SteerFloat
-	local v = vLin:Dot(frente)
-	local lateral = vLin:Dot(direita)
-	local F = Vector3.zero
-	if noChao > 0 then
-		local a = 0
-		if acel > 0 then
-			a = (v < vmax) and ACEL * acel * (nitro and 1.8 or 1) * (1 - 0.6 * limitar(v / vmax, 0, 1) ^ 2) or 0
-		elseif acel < 0 then
-			if v > 2 then
-				a = -Config.FREIO * S
-			elseif v > -VMAX * Config.RE then
-				a = ACEL * 0.6 * acel
-			end
-		else
-			a = -limitar(v * 0.9, -6 * S, 6 * S)   -- motor solto: o carro vai perdendo velocidade
-		end
-		F += frente * massa * a
-		-- aderência: segura a derrapagem lateral (menos segura em alta velocidade, para dar um "drift")
-		local aderencia = ADER * (1 - 0.35 * limitar(math.abs(v) / VMAX, 0, 1))
-		F += -direita * lateral * massa * aderencia
-		-- volante: gira o carro em torno do próprio eixo vertical
-		local fator = limitar(math.abs(v) / (5 * S), 0, 1) * (1 - 0.3 * limitar(math.abs(v) / VMAX, 0, 1))
-		local sentido = v >= 0 and 1 or -1
-		local alvo = -volante * CURVA * fator * sentido
-		local atual = vAng:Dot(up)
-		local novo = atual + (alvo - atual) * math.min(1, dt * 10)
-		chassi.AssemblyAngularVelocity = vAng - up * atual + up * novo
-	end
-	tracao.Force = F
 
 	-- batidas: comparo a velocidade com a do quadro anterior
 	if velAnt and not chassi.Anchored then
@@ -450,15 +366,15 @@ RunService.RenderStepped:Connect(function(dt)
 		if ch and rodas then
 			local v = ch.AssemblyLinearVelocity:Dot(ch.CFrame.LookVector)
 			giro[m] = ((giro[m] or 0) + v / (m:GetAttribute("RaioRoda") or 1.4) * dt) % (math.pi * 2)
-			local esterco = bc and -bc.SteerFloat * 0.45 or 0
+			local esterco = -(m:GetAttribute("Volante") or (bc and bc.SteerFloat) or 0) * 0.45   -- bots avisam o volante por atributo
 			for _, roda in ipairs(rodas:GetChildren()) do
 				local eixo = roda:FindFirstChild("Eixo")
 				if eixo then
 					local dy = 0
 					if m == carro then
 						local i = tonumber(string.sub(roda.Name, 5))
-						if i and compressao[i] then
-							dy = compressao[i] - COMPRESSAO_REPOUSO
+						if i and st and st.compressao[i] then
+							dy = st.compressao[i] - COMPRESSAO_REPOUSO
 						end
 					end
 					local e = roda:GetAttribute("Frente") and esterco or 0
