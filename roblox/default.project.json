@@ -1,0 +1,27 @@
+{
+  "name": "Mocajuba Mortal",
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": { "StreamingEnabled": true }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Config": { "$path": "src/Config.lua" },
+      "MapData": { "$path": "src/MapData.lua" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "MapBuilder": { "$path": "src/MapBuilder.server.lua" },
+      "CarService": { "$path": "src/CarService.server.lua" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "CarClient": { "$path": "src/CarClient.client.lua" }
+      }
+    }
+  }
+}
