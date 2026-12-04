@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R5 · etapa 2 (combate)"
+Config.VERSAO = "R6 · etapa 2 (combate)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -2471,30 +2471,33 @@ end)
 ---------------------------------------------------------------- radar (canto superior direito): ruas, rio, fumaça, carros e itens
 local TAM = UserInputService.TouchEnabled and 170 or 230   -- tamanho do radar em pixels
 local ESC = TAM / 420                                       -- pixels por metro (mostra ~420 m)
--- CanvasGroup recorta também as peças giradas (as ruas), coisa que um Frame comum não faz
-local radar = Instance.new("CanvasGroup")
-radar.AnchorPoint = Vector2.new(1, 0)
-radar.Position = UDim2.new(1, -16, 0, 70)
-radar.Size = UDim2.fromOffset(TAM, TAM)
-radar.BackgroundColor3 = Color3.fromRGB(84, 112, 62)
-radar.BorderSizePixel = 0
-radar.Parent = gui
-arredondar(radar, 14)
+-- caixa que recorta o que sai dela (vale para peças sem giro; as ruas giradas são escondidas perto da borda)
+local radar = caixa({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 70), Size = UDim2.fromOffset(TAM, TAM), BackgroundColor3 = Color3.fromRGB(84, 112, 62), ClipsDescendants = true })
+local moldura = caixa({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, 70), Size = UDim2.fromOffset(TAM, TAM), BackgroundTransparency = 1, ZIndex = 9 })
 local bordaRadar = Instance.new("UIStroke")
 bordaRadar.Color = Color3.fromRGB(20, 18, 17)
 bordaRadar.Thickness = 3
-bordaRadar.Parent = radar
+bordaRadar.Parent = moldura
 local mundo = caixa({ Parent = radar, Size = UDim2.fromOffset(0, 0), BackgroundTransparency = 1 })
 local function retangulo(x0, z0, x1, z1, cor)
 	caixa({ Parent = mundo, Position = UDim2.fromOffset(x0 * ESC, z0 * ESC), Size = UDim2.fromOffset((x1 - x0) * ESC + 1, (z1 - z0) * ESC + 1), BackgroundColor3 = cor })
 end
+local pedacos = {}   -- pedaços curtos de rua: { frame, x, z, meia-diagonal em pixels }
 local function segmento(ax, az, bx, bz, larg, cor)
 	local L = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
 	if L < 0.05 then
 		return
 	end
-	local f = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((ax + bx) / 2 * ESC, (az + bz) / 2 * ESC), Size = UDim2.fromOffset(L * ESC + larg * ESC, math.max(2, larg * ESC)), BackgroundColor3 = cor })
-	f.Rotation = math.deg(math.atan2(bz - az, bx - ax))
+	local n = math.max(1, math.ceil(L / 14))
+	local rot = math.deg(math.atan2(bz - az, bx - ax))
+	for k = 0, n - 1 do
+		local t0, t1 = k / n, (k + 1) / n
+		local x, z = ax + (bx - ax) * (t0 + t1) / 2, az + (bz - az) * (t0 + t1) / 2
+		local comp = L / n + larg
+		local f = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x * ESC, z * ESC), Size = UDim2.fromOffset(comp * ESC, math.max(2, larg * ESC)), BackgroundColor3 = cor })
+		f.Rotation = rot
+		table.insert(pedacos, { f, x, z, math.sqrt(comp ^ 2 + larg ^ 2) / 2 * ESC + 1 })
+	end
 end
 do
 	-- rio: faixas a oeste da margem
@@ -2816,6 +2819,14 @@ RunService.RenderStepped:Connect(function()
 		local pos = alvo and alvo:IsA("BasePart") and alvo.Position or cam.Focus.Position
 		local px, pz = pos.X / S, pos.Z / S
 		mundo.Position = UDim2.fromOffset(TAM / 2 - px * ESC, TAM / 2 - pz * ESC)
+		local meio = TAM / 2
+		for _, pd in ipairs(pedacos) do   -- só mostra o pedaço de rua que cabe inteiro dentro do radar
+			local dx, dz = math.abs(pd[2] - px) * ESC, math.abs(pd[3] - pz) * ESC
+			local v = dx + pd[4] < meio and dz + pd[4] < meio
+			if pd[1].Visible ~= v then
+				pd[1].Visible = v
+			end
+		end
 		local look = alvo and alvo:IsA("BasePart") and alvo.CFrame.LookVector or cam.CFrame.LookVector
 		eu.Rotation = math.deg(math.atan2(look.X, -look.Z))
 		if zona:GetAttribute("Ativa") then
