@@ -38,6 +38,9 @@
         },
         "HudClient": {
           "$path": "src/HudClient.client.lua"
+        },
+        "GaragemClient": {
+          "$path": "src/GaragemClient.client.lua"
         }
       }
     }

@@ -9,7 +9,6 @@ local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local Carros = require(script.Parent:WaitForChild("Carros"))
 local S = Config.S
-local C = Config.CARRO
 
 ---------------------------------------------------------------- canais de comunicação com os jogadores
 local pastaRemotos = Instance.new("Folder")
@@ -26,6 +25,7 @@ local rFeed = remoto("Feed")           -- servidor → todos: quem destruiu quem
 local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande no meio da tela
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
+local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
 pastaRemotos.Parent = ReplicatedStorage
 
 local zona = Instance.new("Folder")
@@ -214,6 +214,11 @@ local function explosao(pos, raioM, valor, autor, causa)
 end
 
 local respawnar
+-- garagem: carro escolhido por cada jogador
+local escolhas = {}
+local function tipoDe(player)
+	return escolhas[player] or Config.CARRO_PADRAO
+end
 morrer = function(m, causa)
 	if m:GetAttribute("Morto") then
 		return
@@ -277,8 +282,26 @@ respawnar = function(player)
 	local sp = Carros.escolherNascimento(function(x, z)
 		return dentroZona(x, z, 20)
 	end)
-	task.spawn(Carros.criar, player, sp, false)
+	task.spawn(Carros.criar, player, sp, false, tipoDe(player))
 end
+
+---------------------------------------------------------------- garagem: carro escolhido por cada jogador
+rEscolher.OnServerEvent:Connect(function(player, tipo)
+	if type(tipo) ~= "string" or not Config.CARROS[tipo] then
+		return
+	end
+	escolhas[player] = tipo
+	player:SetAttribute("Carro", tipo)
+	-- no treino troca na hora; na batalha vale a partir da próxima partida
+	if workspace:GetAttribute("Modo") == "treino" and estado() == "jogo" then
+		local m = Carros.de(player)
+		if not m or m:GetAttribute("Tipo") ~= tipo then
+			respawnar(player)
+		end
+	else
+		rToast:FireClient(player, "🚗 " .. Config.CARROS[tipo].nome .. " na próxima partida")
+	end
+end)
 
 ---------------------------------------------------------------- batidas e quedas na água (cada jogador avisa sobre o próprio carro)
 local ultimaBatida = {}
@@ -396,7 +419,7 @@ local function tiroMetralhadora(m)
 	local ch = m.PrimaryPart
 	lado[m] = -(lado[m] or 1)
 	local cf = ch.CFrame
-	local origem = (cf * CFrame.new(lado[m] * 1.6, 1.4, -C.comprimento * S / 2 - 1)).Position
+	local origem = (cf * CFrame.new(lado[m] * 1.6, 1.4, -(m:GetAttribute("Comprimento") or 14) / 2 - 1)).Position
 	local dir = (cf * CFrame.Angles(0, (math.random() - 0.5) * 0.05, 0)).LookVector
 	dir = Vector3.new(dir.X, 0, dir.Z).Unit
 	local alcance = 90 * S
@@ -424,7 +447,7 @@ local function lancarFoguete(m)
 	local ch = m.PrimaryPart
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
-	local pos = (cf * CFrame.new(0, 1.8, -C.comprimento * S / 2 - 2)).Position
+	local pos = (cf * CFrame.new(0, 1.8, -(m:GetAttribute("Comprimento") or 14) / 2 - 2)).Position
 	-- míssil montado em pé (bico para cima) e depois deitado na direção do voo
 	local mod = Instance.new("Model")
 	mod.Name = "Missil"
@@ -470,7 +493,7 @@ local function soltarMina(m)
 	local ch = m.PrimaryPart
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
-	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * (3 + C.comprimento / 2) * S * 0.6
+	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * ((m:GetAttribute("Comprimento") or 14) / 2 + 6)
 	-- bomba redonda no chão, com o pavio aceso piscando
 	local function peca(tam, cf, cor, mat, forma)
 		local x = Instance.new("Part")
@@ -983,7 +1006,7 @@ local function novaRodada()
 	local prontos = 0
 	for _, p in ipairs(lista) do
 		task.spawn(function()
-			Carros.criar(p, Carros.escolherNascimento(), true)
+			Carros.criar(p, Carros.escolherNascimento(), true, tipoDe(p))
 			prontos += 1
 		end)
 	end
@@ -1079,5 +1102,6 @@ for _, p in ipairs(Players:GetPlayers()) do
 end
 Players.PlayerRemoving:Connect(function(p)
 	segurando[p] = nil
+	escolhas[p] = nil
 	Carros.remover(p)
 end)

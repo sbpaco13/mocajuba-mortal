@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R10 · etapa 2 (combate)"
+Config.VERSAO = "R11 · etapa 3 (carros)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -9,23 +9,35 @@ Config.S = 3.5
 -- gravidade um pouco mais forte que a real para o carro ficar "colado" no chão
 Config.GRAVIDADE = 9.81 * Config.S * 1.6
 
--- carro do protótipo (inspirado na Lanora). Medidas em metros, convertidas com S.
-Config.CARRO = {
-	nome = "Lanora",
-	comprimento = 4.0,
-	largura = 1.84,
-	entreEixos = 2.62,
-	raioRoda = 0.40,
-	altura = 1.5,
-	velocidadeMax = 41,   -- m/s (igual ao jogo original)
-	aceleracao = 25.5,    -- m/s²
-	re = 0.45,            -- fração da velocidade máxima em marcha à ré
-	freio = 38,           -- m/s²
-	curva = 2.45,         -- rad/s na velocidade ideal
-	aderencia = 9,        -- quanto o carro "segura" a derrapagem (maior = menos derrapa)
-	vida = 80,            -- a Lanora é a mais rápida e a mais frágil
-	massa = 1.0,          -- peso relativo usado no dano das batidas
+-- os 7 carros (mesmos números do jogo do navegador). Medidas em metros, convertidas com S.
+-- velocidadeMax em m/s, aceleracao em m/s², curva em rad/s, aderencia = quanto segura a derrapagem, massa = peso relativo nas batidas
+Config.CARROS = {
+	eletrico = { nome = "Vôlphin GS", desc = "Arranque instantâneo de motor elétrico", cor = Color3.fromRGB(125, 131, 138),
+		vida = 110, velocidadeMax = 36, aceleracao = 25, curva = 2.35, aderencia = 9, massa = 1.35,
+		comprimento = 4.0, largura = 1.84, entreEixos = 2.6, raioRoda = 0.38, vao = 0.16 },
+	mono = { nome = "Brown Fit", desc = "O mais ágil nas curvas e vielas", cor = Color3.fromRGB(63, 68, 72),
+		vida = 95, velocidadeMax = 35, aceleracao = 21, curva = 2.75, aderencia = 10.1, massa = 1.1,
+		comprimento = 3.9, largura = 1.8, entreEixos = 2.5, raioRoda = 0.37, vao = 0.17 },
+	suv = { nome = "EclaKicks", desc = "Mais vida e mais peso na pancada", cor = Color3.fromRGB(243, 243, 240),
+		vida = 135, velocidadeMax = 33, aceleracao = 18, curva = 2.1, aderencia = 8.6, massa = 1.45,
+		comprimento = 4.1, largura = 1.92, entreEixos = 2.55, raioRoda = 0.43, vao = 0.3 },
+	jipe = { nome = "Renilgade", desc = "Quadradão valente: aguenta pancada e segura bem nas curvas", cor = Color3.fromRGB(155, 162, 169),
+		vida = 125, velocidadeMax = 34.5, aceleracao = 19.5, curva = 2.3, aderencia = 9.5, massa = 1.38,
+		comprimento = 4.2, largura = 1.86, entreEixos = 2.57, raioRoda = 0.42, vao = 0.27 },
+	kwid = { nome = "Monikwid", desc = "Pequeno e alto: leve, esperto e encara qualquer rua", cor = Color3.fromRGB(90, 93, 96),
+		vida = 90, velocidadeMax = 34, aceleracao = 20.5, curva = 2.65, aderencia = 9.4, massa = 0.95,
+		comprimento = 3.5, largura = 1.66, entreEixos = 2.42, raioRoda = 0.38, vao = 0.26 },
+	compacto = { nome = "Brunyaris", desc = "O mais rápido em linha reta", cor = Color3.fromRGB(244, 244, 241),
+		vida = 100, velocidadeMax = 38.5, aceleracao = 22, curva = 2.5, aderencia = 9, massa = 1.05,
+		comprimento = 3.8, largura = 1.8, entreEixos = 2.45, raioRoda = 0.38, vao = 0.16 },
+	lana = { nome = "Lanora", desc = "O mais rápido do jogo, mas aguenta pouca pancada", cor = Color3.fromRGB(42, 111, 216),
+		vida = 80, velocidadeMax = 41, aceleracao = 25.5, curva = 2.45, aderencia = 9, massa = 1.0,
+		comprimento = 4.0, largura = 1.84, entreEixos = 2.62, raioRoda = 0.40, vao = 0.2 },
 }
+Config.ORDEM_CARROS = { "eletrico", "mono", "suv", "jipe", "kwid", "compacto", "lana" }
+Config.CARRO_PADRAO = "lana"
+Config.RE = 0.45      -- fração da velocidade máxima em marcha à ré
+Config.FREIO = 38     -- m/s²
 
 -- cores possíveis dos carros dos jogadores (sorteadas na entrada)
 Config.CORES = {

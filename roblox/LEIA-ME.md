@@ -28,6 +28,12 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
   - Computador: `F` ou clique.
   - Celular: botão **USAR**.
 
+## Etapa 3: carros
+
+- **7 carros conversíveis:** Vôlphin GS, Brown Fit, EclaKicks, Renilgade, Monikwid, Brunyaris e Lanora, com os mesmos números de vida, velocidade, aceleração, curva e peso do jogo do navegador.
+- **Garagem:** abre sozinha ao entrar e depois pelo botão **🚗 Garagem**. No treino a troca é na hora; na batalha vale na próxima partida.
+- **Nome em cima do carro:** cada carro mostra o nome do jogador para os outros.
+
 ## Como abrir e testar
 
 1. Instale o **Roblox Studio**, que é gratuito: https://create.roblox.com
@@ -51,6 +57,7 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
 | ServerScriptService > Carros | `src/Carros.lua` | Monta o carro conversível, senta o avatar e mostra escudo, espinhos e nitro |
 | ServerScriptService > GameService | `src/GameService.server.lua` | Regras: vida, batidas, armas, itens, fumaça e partidas |
 | StarterPlayerScripts > CarClient | `src/CarClient.client.lua` | Física arcade do carro, batidas, rodas, velocímetro e botão de desvirar |
+| StarterPlayerScripts > GaragemClient | `src/GaragemClient.client.lua` | Tela da garagem com os 7 carros girando na vitrine |
 | StarterPlayerScripts > HudClient | `src/HudClient.client.lua` | Painel: vida, arma, botão de usar, fumaça, placar e modo espectador |
 
 O arquivo `.rbxlx` é gerado a partir desses arquivos com o Rojo: `rojo build default.project.json -o MocajubaMortal.rbxlx`.

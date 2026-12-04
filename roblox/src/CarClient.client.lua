@@ -8,7 +8,6 @@ local HttpService = game:GetService("HttpService")
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local S = Config.S
-local C = Config.CARRO
 local player = Players.LocalPlayer
 local Remotos = ReplicatedStorage:WaitForChild("Remotos")
 local rBatida = Remotos:WaitForChild("Batida")
@@ -17,8 +16,8 @@ local rEmpurrao = Remotos:WaitForChild("Empurrao")
 local ALTURA_CHASSI = 2.0
 local COMPRESSAO_REPOUSO = 0.6
 local CURSO = ALTURA_CHASSI + COMPRESSAO_REPOUSO   -- alcance do raio da suspensão
-local R = C.raioRoda * S
-local VMAX = C.velocidadeMax * S
+-- números do carro atual (lidos do modelo, que muda conforme o carro escolhido)
+local VMAX, ACEL, CURVA, ADER = 41 * S, 25 * S, 2.4, 9
 
 ---------------------------------------------------------------- água: rio (oeste da margem) e lago
 local SH = M.sh
@@ -181,6 +180,10 @@ local function prepararCarro(m)
 		}
 	end
 	tracao = chassi:WaitForChild("Tracao")
+	VMAX = (m:GetAttribute("VelMax") or 36) * S
+	ACEL = (m:GetAttribute("Acel") or 22) * S
+	CURVA = m:GetAttribute("Curva") or 2.4
+	ADER = m:GetAttribute("Aderencia") or 9
 	raio.FilterDescendantsInstances = { m, player.Character, workspace:FindFirstChild("Itens"), workspace:FindFirstChild("Armas") }
 	velAnt = nil
 	caiuNaAgua = false
@@ -323,24 +326,24 @@ RunService.Heartbeat:Connect(function(dt)
 	if noChao > 0 then
 		local a = 0
 		if acel > 0 then
-			a = (v < vmax) and C.aceleracao * S * acel * (nitro and 1.8 or 1) * (1 - 0.6 * limitar(v / vmax, 0, 1) ^ 2) or 0
+			a = (v < vmax) and ACEL * acel * (nitro and 1.8 or 1) * (1 - 0.6 * limitar(v / vmax, 0, 1) ^ 2) or 0
 		elseif acel < 0 then
 			if v > 2 then
-				a = -C.freio * S
-			elseif v > -VMAX * C.re then
-				a = C.aceleracao * S * 0.6 * acel
+				a = -Config.FREIO * S
+			elseif v > -VMAX * Config.RE then
+				a = ACEL * 0.6 * acel
 			end
 		else
 			a = -limitar(v * 0.9, -6 * S, 6 * S)   -- motor solto: o carro vai perdendo velocidade
 		end
 		F += frente * massa * a
 		-- aderência: segura a derrapagem lateral (menos segura em alta velocidade, para dar um "drift")
-		local aderencia = C.aderencia * (1 - 0.35 * limitar(math.abs(v) / VMAX, 0, 1))
+		local aderencia = ADER * (1 - 0.35 * limitar(math.abs(v) / VMAX, 0, 1))
 		F += -direita * lateral * massa * aderencia
 		-- volante: gira o carro em torno do próprio eixo vertical
 		local fator = limitar(math.abs(v) / (5 * S), 0, 1) * (1 - 0.3 * limitar(math.abs(v) / VMAX, 0, 1))
 		local sentido = v >= 0 and 1 or -1
-		local alvo = -volante * C.curva * fator * sentido
+		local alvo = -volante * CURVA * fator * sentido
 		local atual = vAng:Dot(up)
 		local novo = atual + (alvo - atual) * math.min(1, dt * 10)
 		chassi.AssemblyAngularVelocity = vAng - up * atual + up * novo
@@ -425,7 +428,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local bc = m:FindFirstChild("Banco")
 		if ch and rodas then
 			local v = ch.AssemblyLinearVelocity:Dot(ch.CFrame.LookVector)
-			giro[m] = ((giro[m] or 0) + v / R * dt) % (math.pi * 2)
+			giro[m] = ((giro[m] or 0) + v / (m:GetAttribute("RaioRoda") or 1.4) * dt) % (math.pi * 2)
 			local esterco = bc and -bc.SteerFloat * 0.45 or 0
 			for _, roda in ipairs(rodas:GetChildren()) do
 				local eixo = roda:FindFirstChild("Eixo")

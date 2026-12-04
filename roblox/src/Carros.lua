@@ -1,19 +1,16 @@
--- Mocajuba Mortal (Roblox) — módulo dos carros: monta o carro, senta o avatar, entrega a física ao jogador e mostra os efeitos (escudo, espinhos, nitro)
+-- Mocajuba Mortal (Roblox) — módulo dos carros: monta os 7 conversíveis, senta o avatar, entrega a física ao jogador e mostra os efeitos (escudo, espinhos, nitro)
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
 local S = Config.S
-local C = Config.CARRO
 
 local pastaCarros = Instance.new("Folder")
 pastaCarros.Name = "Carros"
 pastaCarros.Parent = workspace
 
--- medidas do carro em studs
-local L, W, WB, R = C.comprimento * S, C.largura * S, C.entreEixos * S, C.raioRoda * S
-local ALTURA_CHASSI = 2.0      -- altura do centro do chassi acima do chão em repouso
+local ALTURA_CHASSI = 2.0      -- altura do centro do chassi acima do chão em repouso (igual para todos)
 local carros = {}               -- [player] = model
 
 local function solda(a, b)
@@ -22,17 +19,45 @@ local function solda(a, b)
 	w.Parent = a
 end
 
-local function montarCarro(cor)
+local PRETO = Color3.fromRGB(24, 25, 27)
+local VIDRO = Color3.fromRGB(134, 195, 232)
+local FAROL = Color3.fromRGB(255, 248, 230)
+local LANTERNA = Color3.fromRGB(230, 30, 30)
+local NEON, METAL, LISO = Enum.Material.Neon, Enum.Material.Metal, Enum.Material.SmoothPlastic
+
+-- estilo de cada carro: altura da cintura (m), inclinação do capô, saia preta, cor dos detalhes de cima e o desenho da frente/traseira
+local ESTILOS = {
+	eletrico = { cintura = 0.92, capo = 12, saia = 0.5, aro = Color3.fromRGB(70, 74, 80) },
+	mono = { cintura = 1.08, capo = 14, saia = 0.5, aro = Color3.fromRGB(205, 208, 212) },
+	suv = { cintura = 1.2, capo = 6, saia = 0.75, aro = Color3.fromRGB(60, 62, 66), cima = PRETO },
+	jipe = { cintura = 1.22, capo = 2, saia = 0.7, aro = Color3.fromRGB(200, 204, 208) },
+	kwid = { cintura = 1.16, capo = 8, saia = 0.75, aro = Color3.fromRGB(60, 62, 66) },
+	compacto = { cintura = 1.0, capo = 10, saia = 0.5, aro = Color3.fromRGB(225, 225, 222) },
+	lana = { cintura = 1.05, capo = 6, saia = 0.55, aro = Color3.fromRGB(38, 41, 44) },
+}
+
+local function montarCarro(tipo, corOpcional)
+	local D = Config.CARROS[tipo] or Config.CARROS[Config.CARRO_PADRAO]
+	local E = ESTILOS[tipo] or ESTILOS.lana
+	local cor = corOpcional or D.cor
+	local L, W, WB, R = D.comprimento * S, D.largura * S, D.entreEixos * S, D.raioRoda * S
+	local chao = -ALTURA_CHASSI                     -- y do chão, relativo ao centro do chassi
+	local base = chao + D.vao * S + 0.2             -- fundo da carroceria
+	local cint = chao + E.cintura * S               -- topo da lateral
+	local cimaCor = E.cima or PRETO
+
 	local modelo = Instance.new("Model")
 	modelo.Name = "Carro"
 	modelo.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	modelo:SetAttribute("Tipo", tipo)
 
 	-- chassi: a única peça com massa. Frente do carro = -Z (LookVector)
 	local chassi = Instance.new("Part")
 	chassi.Name = "Chassi"
 	chassi.Size = Vector3.new(W * 0.96, 1.6, L * 0.96)
 	chassi.Color = cor
-	chassi.Material = Enum.Material.SmoothPlastic
+	chassi.Material = LISO
+	chassi.Transparency = 1
 	chassi.TopSurface, chassi.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 	chassi.CustomPhysicalProperties = PhysicalProperties.new(0.7, 0.25, 0.1, 1, 1)
 	chassi.Parent = modelo
@@ -44,7 +69,7 @@ local function montarCarro(cor)
 		p.Size = tamanho
 		p.CFrame = chassi.CFrame * cfLocal
 		p.Color = corP
-		p.Material = material or Enum.Material.SmoothPlastic
+		p.Material = material or LISO
 		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		p.Massless = true
 		p.CanCollide = false
@@ -57,36 +82,116 @@ local function montarCarro(cor)
 		solda(chassi, p)
 		return p
 	end
+	local function cunha(nome, tamanho, cfLocal, corP, material)
+		local p = peca(nome, tamanho, cfLocal, corP, material)
+		local w = Instance.new("WedgePart")
+		w.Name, w.Size, w.CFrame, w.Color, w.Material = nome, tamanho, p.CFrame, corP, material or LISO
+		w.TopSurface, w.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		w.Massless, w.CanCollide = true, false
+		w.Parent = modelo
+		solda(chassi, w)
+		p:Destroy()
+		return w
+	end
+	local fz, tz = -L / 2, L / 2   -- frente e traseira
 
-	local preto = Color3.fromRGB(24, 25, 27)
-	local vidro = Color3.fromRGB(134, 195, 232)
-	-- carroceria (inspirada na Lanora): saia preta, corpo, capô inclinado, cabine de vidro, teto preto com rack
-	peca("Saia", Vector3.new(W * 0.98, 0.7, L * 0.9), CFrame.new(0, -0.75, 0), preto)
-	peca("Corpo", Vector3.new(W, 1.5, L), CFrame.new(0, 0.6, 0), cor, Enum.Material.SmoothPlastic, { CanCollide = true })
-	peca("Capo", Vector3.new(W * 0.96, 0.6, L * 0.28), CFrame.new(0, 1.55, -L * 0.33) * CFrame.Angles(math.rad(-6), 0, 0), cor)
-	-- conversível: para-brisa inclinado, bancos à mostra e santo-antônio atrás dos bancos
-	peca("ParaBrisa", Vector3.new(W * 0.84, 1.7, 0.18), CFrame.new(0, 2.1, -L * 0.12) * CFrame.Angles(math.rad(28), 0, 0), vidro, Enum.Material.Glass, { Transparency = 0.45 })
-	peca("Moldura", Vector3.new(W * 0.86, 0.18, 0.24), CFrame.new(0, 2.86, -L * 0.12 + 0.4) * CFrame.Angles(math.rad(28), 0, 0), preto)
-	peca("Interior", Vector3.new(W * 0.86, 0.2, L * 0.42), CFrame.new(0, 1.3, L * 0.1), Color3.fromRGB(40, 36, 34))
+	---------------------------------------------------------------- carroceria comum (conversível)
+	local altCorpo = cint - (base + E.saia * S * 0.4)
+	peca("Saia", Vector3.new(W * 0.98, E.saia * S, L * 0.92), CFrame.new(0, base + E.saia * S / 2, 0), PRETO)
+	peca("Corpo", Vector3.new(W, altCorpo, L), CFrame.new(0, cint - altCorpo / 2, 0), cor, LISO, { CanCollide = true })
+	local capoL = L * 0.3
+	peca("Capo", Vector3.new(W * 0.96, 0.5, capoL), CFrame.new(0, cint + 0.15, fz + capoL / 2 + 0.2) * CFrame.Angles(math.rad(-E.capo), 0, 0), cor)
+	peca("Tampa", Vector3.new(W * 0.96, 0.4, L * 0.2), CFrame.new(0, cint + 0.1, tz - L * 0.1 - 0.1), cor)
+	peca("Interior", Vector3.new(W * 0.86, 0.2, L * 0.4), CFrame.new(0, cint - 0.4, L * 0.08), Color3.fromRGB(40, 36, 34))
 	for _, sx in ipairs({ -1, 1 }) do
-		peca("Encosto", Vector3.new(W * 0.3, 1.6, 0.45), CFrame.new(sx * W * 0.2, 2.0, L * 0.2) * CFrame.Angles(math.rad(10), 0, 0), Color3.fromRGB(30, 30, 32))
+		peca("Encosto", Vector3.new(W * 0.3, 1.6, 0.45), CFrame.new(sx * W * 0.2, cint + 0.4, L * 0.18) * CFrame.Angles(math.rad(10), 0, 0), Color3.fromRGB(30, 30, 32))
+		peca("Retrovisor", Vector3.new(0.35, 0.45, 0.7), CFrame.new(sx * (W / 2 + 0.15), cint + 0.5, -L * 0.17), cor)
+		peca("SantoAntonioPerna", Vector3.new(0.3, 1.5, 0.3), CFrame.new(sx * W * 0.39, cint + 0.9, L * 0.26), cimaCor)
 	end
-	peca("SantoAntonio", Vector3.new(W * 0.8, 0.3, 0.3), CFrame.new(0, 3.0, L * 0.27), preto)
-	for _, sx in ipairs({ -1, 1 }) do
-		peca("SantoAntonioPerna", Vector3.new(0.3, 1.5, 0.3), CFrame.new(sx * W * 0.39, 2.25, L * 0.27), preto)
-	end
-	for _, sx in ipairs({ -1, 1 }) do
-		peca("Farol", Vector3.new(W * 0.2, 0.45, 0.2), CFrame.new(sx * W * 0.32, 1.1, -L / 2 - 0.05), Color3.fromRGB(255, 248, 230), Enum.Material.Neon)
-		peca("Retrovisor", Vector3.new(0.35, 0.45, 0.7), CFrame.new(sx * (W / 2 + 0.15), 1.9, -L * 0.17), cor)
-	end
-	peca("Grade", Vector3.new(W * 0.5, 0.8, 0.2), CFrame.new(0, 0.2, -L / 2 - 0.05), preto)
-	peca("Lanterna", Vector3.new(W * 0.62, 0.18, 0.15), CFrame.new(0, 1.25, L / 2 + 0.05), Color3.fromRGB(230, 30, 30), Enum.Material.Neon)
-	peca("Aerofolio", Vector3.new(W * 0.8, 0.14, 0.8), CFrame.new(0, 1.75, L * 0.44), preto)
-	for _, sx in ipairs({ -1, 1 }) do
-		peca("AerofolioPe", Vector3.new(0.2, 0.4, 0.3), CFrame.new(sx * W * 0.3, 1.5, L * 0.44), preto)
+	peca("SantoAntonio", Vector3.new(W * 0.8, 0.3, 0.3), CFrame.new(0, cint + 1.65, L * 0.26), cimaCor)
+	local pb = CFrame.new(0, cint + 0.85, -L * 0.12) * CFrame.Angles(math.rad(28), 0, 0)
+	peca("ParaBrisa", Vector3.new(W * 0.84, 1.7, 0.18), pb, VIDRO, Enum.Material.Glass, { Transparency = 0.45 })
+	peca("Moldura", Vector3.new(W * 0.86, 0.18, 0.24), pb * CFrame.new(0, 0.85, 0), cimaCor)
+
+	---------------------------------------------------------------- frente e traseira de cada carro
+	local yF = cint - 0.55   -- altura dos faróis
+	if tipo == "eletrico" then
+		-- Vôlphin GS: nariz liso e baixo, faixa de luz de ponta a ponta, sem grade
+		peca("FaixaLuz", Vector3.new(W * 0.86, 0.16, 0.15), CFrame.new(0, yF + 0.1, fz - 0.05), FAROL, NEON)
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("Farol", Vector3.new(W * 0.16, 0.3, 0.15), CFrame.new(sx * W * 0.38, yF, fz - 0.05), FAROL, NEON)
+		end
+		peca("Lanterna", Vector3.new(W * 0.9, 0.16, 0.15), CFrame.new(0, cint - 0.35, tz + 0.05), LANTERNA, NEON)
+		peca("Difusor", Vector3.new(W * 0.7, 0.4, 0.2), CFrame.new(0, base + 0.3, tz + 0.05), PRETO)
+	elseif tipo == "mono" then
+		-- Brown Fit: frente curta e alta, faróis em triângulo, gradinha preta
+		for _, sx in ipairs({ -1, 1 }) do
+			local w = cunha("Farol", Vector3.new(0.2, 0.7, W * 0.24), CFrame.new(sx * W * 0.32, yF, fz - 0.05) * CFrame.Angles(0, sx * math.pi / 2, 0), FAROL, NEON)
+			w.Name = "Farol"
+			peca("Lanterna", Vector3.new(0.3, 0.9, 0.18), CFrame.new(sx * W * 0.44, cint - 0.3, tz + 0.05), LANTERNA, NEON)
+		end
+		peca("Grade", Vector3.new(W * 0.4, 0.35, 0.2), CFrame.new(0, yF - 0.05, fz - 0.05), PRETO)
+		peca("Parachoque", Vector3.new(W * 0.98, 0.45, 0.4), CFrame.new(0, base + 0.55, fz), PRETO)
+	elseif tipo == "suv" then
+		-- EclaKicks: alto, saia preta grossa, arcos pretos nas rodas, luz dividida (filete em cima, farol embaixo)
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("FileteLuz", Vector3.new(W * 0.26, 0.12, 0.15), CFrame.new(sx * W * 0.3, cint - 0.2, fz - 0.05), FAROL, NEON)
+			peca("Farol", Vector3.new(W * 0.18, 0.4, 0.15), CFrame.new(sx * W * 0.34, yF - 0.35, fz - 0.05), FAROL, NEON)
+			peca("Lanterna", Vector3.new(W * 0.22, 0.25, 0.15), CFrame.new(sx * W * 0.34, cint - 0.3, tz + 0.05), LANTERNA, NEON)
+			for _, sz in ipairs({ -1, 1 }) do
+				peca("ArcoRoda", Vector3.new(0.35, 0.5, R * 2.6), CFrame.new(sx * (W / 2 + 0.1), chao + R * 2 + 0.2, sz * WB / 2), PRETO)
+			end
+		end
+		peca("Grade", Vector3.new(W * 0.5, 0.5, 0.2), CFrame.new(0, yF - 0.2, fz - 0.05), PRETO)
+		peca("Protetor", Vector3.new(W * 0.6, 0.25, 0.25), CFrame.new(0, base + 0.25, fz - 0.05), Color3.fromRGB(190, 194, 198), METAL)
+	elseif tipo == "jipe" then
+		-- Renilgade: quadradão, faróis redondos, gradinha no para-choque, para-lamas pretos e estepe atrás
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("Aro Farol", Vector3.new(0.18, 1.0, 1.0), CFrame.new(sx * W * 0.33, yF, fz - 0.06) * CFrame.Angles(0, math.pi / 2, 0), PRETO, LISO, { Shape = Enum.PartType.Cylinder })
+			peca("Farol", Vector3.new(0.2, 0.72, 0.72), CFrame.new(sx * W * 0.33, yF, fz - 0.1) * CFrame.Angles(0, math.pi / 2, 0), FAROL, NEON, { Shape = Enum.PartType.Cylinder })
+			peca("Lanterna", Vector3.new(0.4, 0.6, 0.18), CFrame.new(sx * W * 0.42, cint - 0.35, tz + 0.05), LANTERNA, NEON)
+			for _, sz in ipairs({ -1, 1 }) do
+				peca("ParaLama", Vector3.new(0.4, 0.45, R * 2.5), CFrame.new(sx * (W / 2 + 0.12), chao + R * 2 + 0.25, sz * WB / 2), PRETO)
+			end
+		end
+		peca("Parachoque", Vector3.new(W * 1.02, 0.6, 0.5), CFrame.new(0, base + 0.5, fz), PRETO)
+		for k = -2, 2 do
+			peca("Fenda", Vector3.new(0.18, 0.35, 0.1), CFrame.new(k * 0.45, base + 0.55, fz - 0.27), Color3.fromRGB(70, 72, 76))
+		end
+		peca("Estepe", Vector3.new(0.6, 2.4, 2.4), CFrame.new(0, cint - 0.2, tz + 0.35) * CFrame.Angles(0, math.pi / 2, 0), PRETO, LISO, { Shape = Enum.PartType.Cylinder })
+	elseif tipo == "kwid" then
+		-- Monikwid: pequeno e alto, faróis retos com faixa preta de grade entre eles, cantoneiras pretas, protetor prata
+		peca("Grade", Vector3.new(W * 0.5, 0.35, 0.15), CFrame.new(0, yF, fz - 0.05), PRETO)
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("Farol", Vector3.new(W * 0.22, 0.3, 0.15), CFrame.new(sx * W * 0.36, yF, fz - 0.05), FAROL, NEON)
+			peca("Lanterna", Vector3.new(0.35, 0.7, 0.18), CFrame.new(sx * W * 0.43, cint - 0.35, tz + 0.05), LANTERNA, NEON)
+			for _, sz in ipairs({ -1, 1 }) do
+				peca("ArcoRoda", Vector3.new(0.3, 0.45, R * 2.4), CFrame.new(sx * (W / 2 + 0.08), chao + R * 2 + 0.2, sz * WB / 2), PRETO)
+			end
+		end
+		peca("Protetor", Vector3.new(W * 0.5, 0.25, 0.2), CFrame.new(0, base + 0.2, fz - 0.05), Color3.fromRGB(190, 194, 198), METAL)
+	elseif tipo == "compacto" then
+		-- Brunyaris: faixa preta na frente com grade em V, entradas nos cantos e faróis finos nas pontas
+		peca("FaixaPreta", Vector3.new(W * 0.9, 0.5, 0.15), CFrame.new(0, yF, fz - 0.05), PRETO)
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("Farol", Vector3.new(W * 0.2, 0.18, 0.18), CFrame.new(sx * W * 0.36, yF + 0.08, fz - 0.08), FAROL, NEON)
+			peca("GradeV", Vector3.new(W * 0.26, 0.2, 0.15), CFrame.new(sx * W * 0.11, base + 0.55, fz - 0.06) * CFrame.Angles(0, 0, sx * math.rad(-18)), PRETO)
+			peca("Entrada", Vector3.new(0.35, 0.6, 0.15), CFrame.new(sx * W * 0.42, base + 0.55, fz - 0.06), PRETO)
+			peca("Lanterna", Vector3.new(W * 0.24, 0.2, 0.15), CFrame.new(sx * W * 0.32, cint - 0.25, tz + 0.05), LANTERNA, NEON)
+		end
+		peca("Aerofolio", Vector3.new(W * 0.7, 0.14, 0.7), CFrame.new(0, cint + 0.55, tz - 0.4), PRETO)
+	else
+		-- Lanora: faróis no capô, grade grande, barra de luz atrás e aerofólio com pezinhos
+		for _, sx in ipairs({ -1, 1 }) do
+			peca("Farol", Vector3.new(W * 0.2, 0.45, 0.2), CFrame.new(sx * W * 0.32, yF + 0.15, fz - 0.05), FAROL, NEON)
+			peca("AerofolioPe", Vector3.new(0.2, 0.4, 0.3), CFrame.new(sx * W * 0.3, cint + 0.35, tz - L * 0.06), PRETO)
+		end
+		peca("Grade", Vector3.new(W * 0.5, 0.8, 0.2), CFrame.new(0, base + 0.9, fz - 0.05), PRETO)
+		peca("Lanterna", Vector3.new(W * 0.62, 0.18, 0.15), CFrame.new(0, cint - 0.1, tz + 0.05), LANTERNA, NEON)
+		peca("Aerofolio", Vector3.new(W * 0.8, 0.14, 0.8), CFrame.new(0, cint + 0.6, tz - L * 0.06), PRETO)
 	end
 
-	-- rodas: só visuais (Motor6D para o jogador girar e esterçar localmente)
+	---------------------------------------------------------------- rodas: só visuais (Motor6D para o jogador girar e esterçar)
 	local rodas = Instance.new("Folder")
 	rodas.Name = "Rodas"
 	rodas.Parent = modelo
@@ -97,7 +202,7 @@ local function montarCarro(cor)
 		roda.Shape = Enum.PartType.Cylinder
 		roda.Size = Vector3.new(1.0, R * 2, R * 2)
 		roda.Color = Color3.fromRGB(22, 22, 22)
-		roda.Material = Enum.Material.SmoothPlastic
+		roda.Material = LISO
 		roda.Massless = true
 		roda.CanCollide = false
 		roda.CFrame = chassi.CFrame * cfMont
@@ -106,8 +211,8 @@ local function montarCarro(cor)
 		aro.Name = "Aro"
 		aro.Shape = Enum.PartType.Cylinder
 		aro.Size = Vector3.new(1.06, R * 1.15, R * 1.15)
-		aro.Color = Color3.fromRGB(225, 225, 222)
-		aro.Material = Enum.Material.Metal
+		aro.Color = E.aro
+		aro.Material = METAL
 		aro.Massless = true
 		aro.CanCollide = false
 		aro.CFrame = roda.CFrame
@@ -134,7 +239,7 @@ local function montarCarro(cor)
 	banco.MaxSpeed = 0
 	banco.Torque = 0
 	banco.HeadsUpDisplay = false
-	banco.CFrame = chassi.CFrame * CFrame.new(-W * 0.2, -0.6, L * 0.12)
+	banco.CFrame = chassi.CFrame * CFrame.new(-W * 0.2, cint - 1.3, L * 0.12)
 	banco.Parent = modelo
 	solda(chassi, banco)
 
@@ -178,9 +283,37 @@ local function montarCarro(cor)
 	prumo.MaxTorque = 1e9
 	prumo.Parent = chassi
 
+	-- números do carro para o jogador (física) e para o servidor (dano)
+	modelo:SetAttribute("NomeCarro", D.nome)
+	modelo:SetAttribute("Comprimento", L)
+	modelo:SetAttribute("Largura", W)
+	modelo:SetAttribute("RaioRoda", R)
+	modelo:SetAttribute("VelMax", D.velocidadeMax)
+	modelo:SetAttribute("Acel", D.aceleracao)
+	modelo:SetAttribute("Curva", D.curva)
+	modelo:SetAttribute("Aderencia", D.aderencia)
+	modelo:SetAttribute("Massa", D.massa)
 	return modelo, chassi, banco
 end
 
+-- modelos de vitrine para a garagem (sem física, só para mostrar)
+do
+	local vitrine = Instance.new("Folder")
+	vitrine.Name = "ModelosCarros"
+	for _, tipo in ipairs(Config.ORDEM_CARROS) do
+		local m = montarCarro(tipo)
+		m.Name = tipo
+		for _, d in ipairs(m:GetDescendants()) do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+			elseif d:IsA("Constraint") or d:IsA("Attachment") or d:IsA("JointInstance") or d:IsA("WeldConstraint") then
+				d:Destroy()
+			end
+		end
+		m.Parent = vitrine
+	end
+	vitrine.Parent = ReplicatedStorage
+end
 
 local Carros = {}
 Carros.pasta = pastaCarros
@@ -250,7 +383,7 @@ function Carros.mandarParaCamarote(player)
 end
 
 -- cria o carro do jogador num ponto de nascimento; travado = fica parado até a largada
-function Carros.criar(player, sp, travado)
+function Carros.criar(player, sp, travado, tipo)
 	local character = player.Character
 	if not character then
 		return nil
@@ -269,15 +402,30 @@ function Carros.criar(player, sp, travado)
 	humanoid.UseJumpPower = true
 	humanoid.JumpPower = 0
 
-	local cor = Config.CORES[(player.UserId % #Config.CORES) + 1]
-	local modelo, chassi, banco = montarCarro(cor)
+	tipo = Config.CARROS[tipo or ""] and tipo or Config.CARRO_PADRAO
+	local modelo, chassi, banco = montarCarro(tipo)
 	modelo.Name = "Carro_" .. player.Name
 	modelo:SetAttribute("Dono", player.UserId)
 	modelo:SetAttribute("NomeJogador", player.DisplayName)
-	modelo:SetAttribute("NomeCarro", C.nome)
-	modelo:SetAttribute("Vida", C.vida)
-	modelo:SetAttribute("VidaMax", C.vida)
-	modelo:SetAttribute("Massa", C.massa)
+	modelo:SetAttribute("Vida", Config.CARROS[tipo].vida)
+	modelo:SetAttribute("VidaMax", Config.CARROS[tipo].vida)
+	-- nome do jogador em cima do carro (escondido para o próprio dono)
+	local placa = Instance.new("BillboardGui")
+	placa.Name = "NomePlaca"
+	placa.Size = UDim2.fromOffset(200, 34)
+	placa.StudsOffset = Vector3.new(0, 7, 0)
+	placa.MaxDistance = 300
+	placa.PlayerToHideFrom = player
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Font = Enum.Font.GothamBold
+	t.TextScaled = true
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.TextStrokeTransparency = 0.3
+	t.Text = player.DisplayName
+	t.Parent = placa
+	placa.Parent = chassi
 	modelo:SetAttribute("Arma", "")
 	modelo:SetAttribute("ArmaTempo", 0)
 	modelo:SetAttribute("Municao", 0)
@@ -346,6 +494,7 @@ local function pecaEfeito(modelo, nome, tamanho, cfLocal, cor, material, extra)
 end
 
 function Carros.efeito(modelo, tipo, ligado)
+	local L, W = modelo:GetAttribute("Comprimento") or 14, modelo:GetAttribute("Largura") or 6.4
 	local nome = "Efeito_" .. tipo
 	local existente = modelo:FindFirstChild(nome)
 	if not ligado then
