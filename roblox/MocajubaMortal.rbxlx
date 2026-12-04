@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R6 · etapa 2 (combate)"
+Config.VERSAO = "R7 · etapa 2 (combate)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -1130,6 +1130,14 @@ local function visualItem(tipo)
 		end
 	end
 	mod.PrimaryPart = base
+	if tipo == "reparo" then   -- a própria chave de boca já é o ícone: sem o desenho flutuando em cima
+		local luz = Instance.new("PointLight")
+		luz.Color = info.cor
+		luz.Range = 14
+		luz.Brightness = 1.5
+		luz.Parent = base
+		return mod
+	end
 	local bb = Instance.new("BillboardGui")
 	bb.Size = UDim2.fromScale(5, 5)
 	bb.StudsOffset = Vector3.new(0, 5.5, 0)
