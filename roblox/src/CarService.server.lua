@@ -65,16 +65,27 @@ local function montarCarro(cor)
 	peca("Saia", Vector3.new(W * 0.98, 0.7, L * 0.9), CFrame.new(0, -0.75, 0), preto)
 	peca("Corpo", Vector3.new(W, 1.5, L), CFrame.new(0, 0.6, 0), cor, Enum.Material.SmoothPlastic, { CanCollide = true })
 	peca("Capo", Vector3.new(W * 0.96, 0.6, L * 0.28), CFrame.new(0, 1.55, -L * 0.33) * CFrame.Angles(math.rad(-6), 0, 0), cor)
-	peca("Cabine", Vector3.new(W * 0.86, 2.1, L * 0.5), CFrame.new(0, 2.35, L * 0.06), vidro, Enum.Material.Glass, { Transparency = 0.45, CanCollide = true })
-	peca("Teto", Vector3.new(W * 0.84, 0.25, L * 0.44), CFrame.new(0, 3.55, L * 0.08), preto)
+	-- conversível: para-brisa inclinado, bancos à mostra e santo-antônio atrás dos bancos
+	peca("ParaBrisa", Vector3.new(W * 0.84, 1.7, 0.18), CFrame.new(0, 2.1, -L * 0.12) * CFrame.Angles(math.rad(28), 0, 0), vidro, Enum.Material.Glass, { Transparency = 0.45 })
+	peca("Moldura", Vector3.new(W * 0.86, 0.18, 0.24), CFrame.new(0, 2.86, -L * 0.12 + 0.4) * CFrame.Angles(math.rad(28), 0, 0), preto)
+	peca("Interior", Vector3.new(W * 0.86, 0.2, L * 0.42), CFrame.new(0, 1.3, L * 0.1), Color3.fromRGB(40, 36, 34))
 	for _, sx in ipairs({ -1, 1 }) do
-		peca("Rack", Vector3.new(0.18, 0.18, L * 0.38), CFrame.new(sx * W * 0.34, 3.72, L * 0.08), Color3.fromRGB(205, 208, 212), Enum.Material.Metal)
+		peca("Encosto", Vector3.new(W * 0.3, 1.6, 0.45), CFrame.new(sx * W * 0.2, 2.0, L * 0.2) * CFrame.Angles(math.rad(10), 0, 0), Color3.fromRGB(30, 30, 32))
+	end
+	peca("SantoAntonio", Vector3.new(W * 0.8, 0.3, 0.3), CFrame.new(0, 3.0, L * 0.27), preto)
+	for _, sx in ipairs({ -1, 1 }) do
+		peca("SantoAntonioPerna", Vector3.new(0.3, 1.5, 0.3), CFrame.new(sx * W * 0.39, 2.25, L * 0.27), preto)
+	end
+	for _, sx in ipairs({ -1, 1 }) do
 		peca("Farol", Vector3.new(W * 0.2, 0.45, 0.2), CFrame.new(sx * W * 0.32, 1.1, -L / 2 - 0.05), Color3.fromRGB(255, 248, 230), Enum.Material.Neon)
 		peca("Retrovisor", Vector3.new(0.35, 0.45, 0.7), CFrame.new(sx * (W / 2 + 0.15), 1.9, -L * 0.17), cor)
 	end
 	peca("Grade", Vector3.new(W * 0.5, 0.8, 0.2), CFrame.new(0, 0.2, -L / 2 - 0.05), preto)
 	peca("Lanterna", Vector3.new(W * 0.62, 0.18, 0.15), CFrame.new(0, 1.25, L / 2 + 0.05), Color3.fromRGB(230, 30, 30), Enum.Material.Neon)
-	peca("Aerofolio", Vector3.new(W * 0.66, 0.18, 1.1), CFrame.new(0, 3.55, L * 0.33), preto)
+	peca("Aerofolio", Vector3.new(W * 0.8, 0.14, 0.8), CFrame.new(0, 1.75, L * 0.44), preto)
+	for _, sx in ipairs({ -1, 1 }) do
+		peca("AerofolioPe", Vector3.new(0.2, 0.4, 0.3), CFrame.new(sx * W * 0.3, 1.5, L * 0.44), preto)
+	end
 
 	-- rodas: só visuais (Motor6D para o jogador girar e esterçar localmente)
 	local rodas = Instance.new("Folder")
@@ -124,7 +135,7 @@ local function montarCarro(cor)
 	banco.MaxSpeed = 0
 	banco.Torque = 0
 	banco.HeadsUpDisplay = false
-	banco.CFrame = chassi.CFrame * CFrame.new(-W * 0.2, -0.2, L * 0.06)
+	banco.CFrame = chassi.CFrame * CFrame.new(-W * 0.2, -0.6, L * 0.12)
 	banco.Parent = modelo
 	solda(chassi, banco)
 

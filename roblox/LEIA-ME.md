@@ -5,7 +5,7 @@ Versão para o Roblox do jogo de carros de Mocajuba. A cidade é a mesma do jogo
 ## Etapa 1: protótipo
 
 - **Mapa:** a cidade inteira de Mocajuba, com ruas de asfalto, bloquete e piçarra, mais de 3 mil casas com telhado, postes, praças, cemitério, mercado, lago, o rio Tocantins e o mirante. Também tem a igreja matriz, o coreto, o letreiro MOCAJUBA, a Loja do Motociclista, a casa do Vô Bejo e o Comercial Lisboa.
-- **Carro:** cada jogador entra direto num carro inspirado na Lanora, com uma cor por jogador. O avatar vai sentado no volante.
+- **Carro:** cada jogador entra direto num conversível inspirado na Lanora, com uma cor por jogador e o avatar à mostra no volante.
 - **Vários jogadores:** todo mundo que entra no mesmo servidor anda na mesma cidade e pode bater nos outros.
 - **Água:** quem cai no rio ou no lago volta para a rua mais próxima.
 
