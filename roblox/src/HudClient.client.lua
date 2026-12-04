@@ -331,9 +331,11 @@ RunService.RenderStepped:Connect(function()
 			espTxt.Text = "👀 Assistindo: " .. (alvo:GetAttribute("NomeJogador") or "?")
 		end
 	elseif vivoEu then
-		local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-		if hum and cam.CameraSubject ~= hum then
-			cam.CameraSubject = hum
+		-- câmera de veículo do Roblox: segue o banco do carro e fica sempre atrás dele
+		local banco = m:FindFirstChild("Banco")
+		if banco and cam.CameraSubject ~= banco then
+			cam.CameraType = Enum.CameraType.Custom
+			cam.CameraSubject = banco
 		end
 	end
 
