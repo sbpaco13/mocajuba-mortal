@@ -327,6 +327,33 @@ rBatida.OnServerEvent:Connect(function(player, tipo, a, b, c, outro)
 	end
 end)
 
+-- míssil de metal com bico vermelho, duas faixas amarelas e quatro aletas (em pé, bico para cima)
+local function desenharMissil(add, k)
+	local empe = CFrame.Angles(0, 0, math.pi / 2)
+	local CIL, BOLA = Enum.PartType.Cylinder, Enum.PartType.Ball
+	local aco = Color3.fromRGB(112, 118, 126)
+	local amarelo = Color3.fromRGB(240, 200, 40)
+	local vermelho = Color3.fromRGB(225, 40, 32)
+	local aleta = Color3.fromRGB(104, 122, 146)
+	local function cil(comp, diam, y, cor, mat)
+		add(Vector3.new(comp, diam, diam) * k, CFrame.new(0, y * k, 0) * empe, cor, mat or Enum.Material.Metal, CIL)
+	end
+	cil(4.0, 1.8, 0, aco)                    -- corpo
+	cil(0.6, 1.6, 2.3, aco)                  -- frente afinando
+	cil(0.5, 1.3, 2.85, aco)
+	cil(0.4, 1.0, 3.3, aco)
+	cil(0.35, 0.7, 3.65, vermelho, Enum.Material.SmoothPlastic)   -- bico vermelho
+	add(Vector3.new(0.5, 0.5, 0.5) * k, CFrame.new(0, 3.85 * k, 0), vermelho, Enum.Material.SmoothPlastic, BOLA)
+	cil(0.45, 1.86, 1.0, amarelo, Enum.Material.SmoothPlastic)    -- faixas amarelas
+	cil(0.45, 1.86, 0.1, amarelo, Enum.Material.SmoothPlastic)
+	cil(0.5, 1.5, -2.25, aco)                -- cauda afinando
+	cil(0.5, 1.1, -2.75, aco)
+	cil(0.4, 0.8, -3.2, aco)
+	for i = 0, 3 do   -- aletas
+		add(Vector3.new(0.14, 1.7, 1.2) * k, CFrame.Angles(0, math.pi / 4 + i * math.pi / 2, 0) * CFrame.new(0, -2.8 * k, 1.05 * k), aleta, Enum.Material.Metal)
+	end
+end
+
 ---------------------------------------------------------------- armas
 local segurando = {}     -- [player] = botão apertado
 local recarga = {}       -- [carro] = tempo até poder atirar de novo
@@ -398,34 +425,45 @@ local function lancarFoguete(m)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = (cf * CFrame.new(0, 1.8, -C.comprimento * S / 2 - 2)).Position
-	local p = Instance.new("Part")
-	p.Anchored, p.CanCollide, p.CanQuery = true, false, false
-	p.Size = Vector3.new(0.8, 0.8, 3.8)
-	p.Color = Color3.fromRGB(216, 216, 216)
-	p.Material = Enum.Material.Metal
-	p.CFrame = CFrame.lookAt(pos, pos + look)
-	local bico = Instance.new("Part")
-	bico.Anchored, bico.CanCollide, bico.CanQuery = true, false, false
-	bico.Size = Vector3.new(0.9, 0.9, 0.9)
-	bico.Color = Color3.fromRGB(255, 85, 51)
-	bico.Material = Enum.Material.Neon
-	bico.Shape = Enum.PartType.Ball
-	bico.Name = "Bico"
-	bico.CFrame = p.CFrame * CFrame.new(0, 0, -1.9)
-	bico.Parent = p
+	-- míssil montado em pé (bico para cima) e depois deitado na direção do voo
+	local mod = Instance.new("Model")
+	mod.Name = "Missil"
+	local function peca(tam, cfl, cor, mat, forma)
+		local x = Instance.new("Part")
+		x.Anchored, x.CanCollide, x.CanQuery, x.CanTouch, x.CastShadow = true, false, false, false, false
+		x.Size, x.CFrame, x.Color, x.Material = tam, cfl, cor, mat
+		if forma then
+			x.Shape = forma
+		end
+		x.Parent = mod
+		return x
+	end
+	local corpo
+	desenharMissil(function(tam, cfl, c, mat, forma)
+		local x = peca(tam, cfl, c, mat, forma)
+		corpo = corpo or x
+	end, 0.8)
+	local raiz = Instance.new("Part")
+	raiz.Anchored, raiz.CanCollide, raiz.CanQuery, raiz.CanTouch = true, false, false, false
+	raiz.Transparency = 1
+	raiz.Size = Vector3.new(0.2, 0.2, 0.2)
+	raiz.CFrame = CFrame.Angles(math.pi / 2, 0, 0)   -- frente da raiz (-Z) = bico do míssil (+Y)
+	raiz.Parent = mod
+	mod.PrimaryPart = raiz
 	local fogo = Instance.new("Fire")
 	fogo.Size = 3
 	fogo.Heat = 0
-	fogo.Parent = p
+	fogo.Parent = corpo
 	local fumaca = Instance.new("Smoke")
 	fumaca.Size = 2
 	fumaca.Opacity = 0.25
 	fumaca.RiseVelocity = 1
 	fumaca.Color = Color3.fromRGB(184, 178, 170)
-	fumaca.Parent = p
-	p.Parent = pastaArmas
+	fumaca.Parent = corpo
+	mod:PivotTo(CFrame.lookAt(pos, pos + look))
+	mod.Parent = pastaArmas
 	local vel = math.max(0, ch.AssemblyLinearVelocity:Dot(look))
-	table.insert(foguetes, { parte = p, pos = pos, ang = math.atan2(-look.X, -look.Z), vel = 70 * S + vel, vida = 2.6, dono = m })
+	table.insert(foguetes, { parte = mod, pos = pos, ang = math.atan2(-look.X, -look.Z), vel = 70 * S + vel, vida = 2.6, dono = m })
 end
 
 local function soltarMina(m)
@@ -540,11 +578,7 @@ local function atualizarArmas(dt)
 				morreu = true
 			else
 				f.pos += passo
-				f.parte.CFrame = CFrame.lookAt(f.pos, f.pos + dir)
-				local bico = f.parte:FindFirstChild("Bico")
-				if bico then
-					bico.CFrame = f.parte.CFrame * CFrame.new(0, 0, -1.9)
-				end
+				f.parte:PivotTo(CFrame.lookAt(f.pos, f.pos + dir))
 			end
 		end
 		if morreu then
@@ -632,13 +666,14 @@ local function visualItem(tipo)
 		-- chave de boca quase em pé, com as duas cabeças abertas
 		local aco = Color3.fromRGB(196, 202, 208)
 		local inclina = CFrame.Angles(math.rad(70), 0, 0)
-		p(Vector3.new(1.6, 0.9, 8), inclina, aco, METAL)
+		local k = 0.55   -- escala: do tamanho dos outros objetos
+		p(Vector3.new(1.6, 0.9, 8) * k, inclina, aco, METAL)
 		for _, sz in ipairs({ -1, 1 }) do
-			p(Vector3.new(3.8, 0.9, 1.1), inclina * CFrame.new(0, 0, sz * 4.5), aco, METAL)
-			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(-1.45, 0, sz * 5.6), aco, METAL)
-			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(1.45, 0, sz * 5.6), aco, METAL)
+			p(Vector3.new(3.8, 0.9, 1.1) * k, inclina * CFrame.new(0, 0, sz * 4.5 * k), aco, METAL)
+			p(Vector3.new(0.9, 0.9, 2.2) * k, inclina * CFrame.new(-1.45 * k, 0, sz * 5.6 * k), aco, METAL)
+			p(Vector3.new(0.9, 0.9, 2.2) * k, inclina * CFrame.new(1.45 * k, 0, sz * 5.6 * k), aco, METAL)
 		end
-		p(Vector3.new(1.65, 0.95, 3.5), inclina, cor, NEON)
+		p(Vector3.new(1.65, 0.95, 3.5) * k, inclina, cor, NEON)
 	elseif tipo == "metralhadora" then
 		p(Vector3.new(1.4, 1.6, 4.5), CFrame.new(), escuro, METAL)                                   -- corpo
 		p(Vector3.new(1.46, 0.35, 4.5), CFrame.new(0, 0.7, 0), cor, NEON)                             -- faixa
@@ -648,14 +683,11 @@ local function visualItem(tipo)
 		p(Vector3.new(0.9, 1.9, 1.1), CFrame.new(0, -1.5, -1.1), cor, NEON)                          -- pente
 		p(Vector3.new(1.2, 1.3, 2.4), CFrame.new(0, -0.2, 3.3), escuro, METAL)                        -- coronha
 	elseif tipo == "foguete" then
-		p(Vector3.new(5.5, 1.5, 1.5), empe, branco, METAL, CIL)                                       -- corpo
-		p(Vector3.new(1.55, 1.55, 1.55), CFrame.new(0, 2.9, 0), cor, NEON, BOLA)                       -- bico
-		p(Vector3.new(0.6, 1.56, 1.56), CFrame.new(0, 1.2, 0) * empe, cor, NEON, CIL)                  -- faixa
-		for k = 0, 3 do
-			local a = k * math.pi / 2
-			p(Vector3.new(0.25, 1.8, 1.5), CFrame.Angles(0, a, 0) * CFrame.new(0, -2.2, 1.1), cor, Enum.Material.SmoothPlastic)   -- aletas
-		end
-		p(Vector3.new(1, 1, 1), CFrame.new(0, -3.3, 0), Color3.fromRGB(255, 190, 60), NEON, BOLA)     -- chama
+		-- um míssil inclinado, como nas ilustrações
+		local inclina = CFrame.Angles(0, 0, math.rad(40))
+		desenharMissil(function(tam, cfl, c, mat, forma)
+			p(tam, inclina * cfl, c, mat, forma)
+		end, 1)
 	elseif tipo == "minas" then
 		-- bomba redonda com pavio aceso
 		local preto = Color3.fromRGB(28, 28, 32)
@@ -684,8 +716,8 @@ local function visualItem(tipo)
 		for _, b in ipairs({ { 4.6, 0.4, 0, 2.75 }, { 0.4, 4.2, -2.2, 0.7 }, { 0.4, 4.2, 2.2, 0.7 } }) do
 			p(Vector3.new(b[1], b[2], 0.7), CFrame.new(b[3], b[4], 0), branco, NEON)                  -- borda
 		end
-		p(Vector3.new(0.6, 3.4, 0.7), CFrame.new(0, 0.3, 0), branco, NEON)                            -- cruz
-		p(Vector3.new(2.6, 0.6, 0.7), CFrame.new(0, 1.0, 0), branco, NEON)
+		p(Vector3.new(0.7, 2.6, 0.7), CFrame.new(0, 0.4, 0), branco, NEON)                            -- símbolo de soma (+)
+		p(Vector3.new(2.6, 0.7, 0.7), CFrame.new(0, 0.4, 0), branco, NEON)
 	end
 	-- encosta o objeto no chão: sobe tudo para que a parte de baixo fique no nível da raiz
 	local cfCaixa, tam = mod:GetBoundingBox()

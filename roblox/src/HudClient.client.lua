@@ -326,7 +326,7 @@ local TEX_FUMACA = "rbxasset://textures/particles/smoke_main.dds"
 local TEX_FOGO = "rbxasset://textures/particles/fire_main.dds"
 local CELULAR = UserInputService.TouchEnabled
 -- três faixas de fumaça: densa embaixo, rala em cima (altura em metros, transparência)
-local FAIXAS = { { 0, 12, 0.3 }, { 12, 26, 0.5 }, { 26, 44, 0.72 } }
+local FAIXAS = { { 0, 12, 1 }, { 12, 26, 1 }, { 26, 44, 1 } }   -- invisíveis: só servem de lugar de onde a fumaça sai
 local function seq(pares)
 	local t = {}
 	for _, q in ipairs(pares) do
@@ -359,7 +359,7 @@ for i = 1, N do
 		ColorSequenceKeypoint.new(1, Color3.fromRGB(140, 134, 128)),
 	})
 	fumaca.Size = seq({ { 0, 35 }, { 1, 85 } })
-	fumaca.Transparency = seq({ { 0, 1 }, { 0.12, 0.12 }, { 0.7, 0.35 }, { 1, 1 } })
+	fumaca.Transparency = seq({ { 0, 1 }, { 0.12, 0.05 }, { 0.7, 0.3 }, { 1, 1 } })
 	fumaca.Lifetime = NumberRange.new(4, 7)
 	fumaca.Speed = NumberRange.new(6, 12)
 	fumaca.SpreadAngle = Vector2.new(20, 20)
@@ -372,7 +372,7 @@ for i = 1, N do
 	fumaca.Rate = 0
 	fumaca.Parent = camadas[i][1]
 	-- base da queimada: faixa alaranjada + brasas subindo
-	local b = pecaZona(Color3.fromRGB(255, 110, 30), 0.6, Enum.Material.Neon)
+	local b = pecaZona(Color3.fromRGB(255, 110, 30), 0.55, Enum.Material.Neon)
 	brasas[i] = b
 	local fogo = Instance.new("ParticleEmitter")
 	fogo.Name = "Brasa"
@@ -408,8 +408,8 @@ local function desenharZona(cx, cz, r)
 			camadas[i][k].Size = Vector3.new(larguraSeg, alt, 8 - k * 2)
 			camadas[i][k].CFrame = cf + Vector3.new(0, f[1] * S + alt / 2, 0)
 		end
-		brasas[i].Size = Vector3.new(larguraSeg, 2 * S, 10)
-		brasas[i].CFrame = cf + Vector3.new(0, 1 * S, 0)
+		brasas[i].Size = Vector3.new(larguraSeg, 0.5 * S, 3)   -- linha fina e baixa marcando o limite
+		brasas[i].CFrame = cf + Vector3.new(0, 0.25 * S, 0)
 	end
 end
 -- solta fumaça só nos trechos perto da câmera (no celular, metade)
@@ -420,7 +420,7 @@ local function ajustarFumaca(camPos)
 		local perto = d < 900
 		local f, g = paredes[i]:FindFirstChild("Fumaca"), brasas[i]:FindFirstChild("Brasa")
 		if f and g then
-			f.Rate = perto and math.clamp(larguraSeg / 12, 2, 30) * fator or 0
+			f.Rate = perto and math.clamp(larguraSeg / 8, 3, 45) * fator or 0
 			g.Rate = perto and math.clamp(larguraSeg / 6, 2, 45) * fator or 0
 		end
 	end
