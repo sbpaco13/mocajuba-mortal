@@ -433,27 +433,34 @@ local function soltarMina(m)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * (3 + C.comprimento / 2) * S * 0.6
-	local corpo = Instance.new("Part")
-	corpo.Anchored, corpo.CanCollide, corpo.CanQuery = true, false, false
-	corpo.Shape = Enum.PartType.Cylinder
-	corpo.Size = Vector3.new(0.8, 3.4, 3.4)
-	corpo.CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, math.pi / 2)
-	corpo.Color = Color3.fromRGB(42, 42, 42)
-	corpo.Material = Enum.Material.Metal
-	local luz = Instance.new("Part")
-	luz.Anchored, luz.CanCollide, luz.CanQuery = true, false, false
-	luz.Shape = Enum.PartType.Ball
-	luz.Size = Vector3.new(0.7, 0.7, 0.7)
-	luz.Position = pos + Vector3.new(0, 0.55, 0)
-	luz.Color = Color3.fromRGB(255, 16, 48)
-	luz.Material = Enum.Material.Neon
+	-- bomba redonda no chão, com o pavio aceso piscando
+	local function peca(tam, cf, cor, mat, forma)
+		local x = Instance.new("Part")
+		x.Anchored, x.CanCollide, x.CanQuery, x.CanTouch = true, false, false, false
+		x.Size, x.CFrame, x.Color, x.Material = tam, cf, cor, mat
+		if forma then
+			x.Shape = forma
+		end
+		return x
+	end
+	local centro = Vector3.new(pos.X, 1.5, pos.Z)
+	local corpo = peca(Vector3.new(3, 3, 3), CFrame.new(centro), Color3.fromRGB(28, 28, 32), Enum.Material.SmoothPlastic, Enum.PartType.Ball)
+	local tampa = CFrame.new(centro) * CFrame.new(0, 1.3, 0) * CFrame.Angles(0, 0, math.rad(-25))
+	peca(Vector3.new(0.8, 1.1, 1.1), tampa * CFrame.new(0, 0.2, 0) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(60, 60, 66), Enum.Material.Metal, Enum.PartType.Cylinder).Parent = corpo
+	peca(Vector3.new(0.25, 1.1, 0.25), tampa * CFrame.new(0, 1.0, 0), Color3.fromRGB(205, 180, 130), Enum.Material.Fabric).Parent = corpo
+	-- ponta do pavio: peça invisível que só carrega a luz piscando e as faíscas
+	local luz = peca(Vector3.new(0.4, 0.4, 0.4), tampa * CFrame.new(0, 1.6, 0), Color3.fromRGB(255, 210, 70), Enum.Material.Neon, Enum.PartType.Ball)
+	luz.Transparency = 1
 	luz.Name = "Luz"
 	luz.Parent = corpo
 	local pl = Instance.new("PointLight")
-	pl.Color = Color3.fromRGB(255, 30, 60)
-	pl.Range = 8
-	pl.Brightness = 2
+	pl.Color = Color3.fromRGB(255, 160, 50)
+	pl.Range = 10
+	pl.Brightness = 2.5
 	pl.Parent = luz
+	local faisca = Instance.new("Sparkles")
+	faisca.SparkleColor = Color3.fromRGB(255, 200, 80)
+	faisca.Parent = luz
 	corpo.Name = "Mina"
 	corpo.Parent = pastaArmas
 	table.insert(minas, { parte = corpo, pos = pos, dono = m, nasceu = os.clock() })
@@ -561,8 +568,9 @@ local function atualizarArmas(dt)
 			end
 		end
 		local luz = mn.parte:FindFirstChild("Luz")
-		if luz then
-			luz.Transparency = (math.floor(os.clock() * 4) % 2 == 0) and 0 or 0.8
+		local pl = luz and luz:FindFirstChildOfClass("PointLight")
+		if pl then
+			pl.Enabled = math.floor(os.clock() * 4) % 2 == 0
 		end
 		if boom then
 			mn.parte:Destroy()
@@ -590,9 +598,19 @@ local function visualItem(tipo)
 	local info = Config.ITENS[tipo]
 	local mod = Instance.new("Model")
 	mod.Name = "Item_" .. tipo
+	-- peça-raiz invisível e sem giro: o jogador gira e balança o modelo inteiro em volta dela
+	local raiz = Instance.new("Part")
+	raiz.Name = "Raiz"
+	raiz.Anchored, raiz.CanCollide, raiz.CanQuery, raiz.CanTouch = true, false, false, false
+	raiz.Size = Vector3.new(1, 1, 1)
+	raiz.Transparency = 1
+	raiz.CFrame = CFrame.new()
+	raiz.Parent = mod
+	mod.PrimaryPart = raiz
 	local function p(tam, cf, cor, mat, forma)
 		local x = Instance.new("Part")
-		x.Anchored, x.CanCollide, x.CanQuery = true, false, false
+		x.Anchored, x.CanCollide, x.CanQuery, x.CanTouch = true, false, false, false
+		x.CastShadow = false
 		x.Size = tam
 		x.CFrame = cf
 		x.Color = cor
@@ -603,50 +621,136 @@ local function visualItem(tipo)
 		x.Parent = mod
 		return x
 	end
-	local base
+	local cor = info.cor
+	local NEON, METAL = Enum.Material.Neon, Enum.Material.Metal
+	local CIL, BOLA = Enum.PartType.Cylinder, Enum.PartType.Ball
+	local escuro = Color3.fromRGB(46, 46, 52)
+	local branco = Color3.fromRGB(236, 236, 232)
+	local deitado = CFrame.Angles(0, math.pi / 2, 0)    -- cilindro ao longo de Z
+	local empe = CFrame.Angles(0, 0, math.pi / 2)        -- cilindro em pé (ao longo de Y)
 	if tipo == "reparo" then
-		-- chave de boca: cabo + cabeça aberta nas duas pontas
-		local aco = Color3.fromRGB(190, 196, 202)
-		local inclina = CFrame.Angles(math.rad(70), 0, 0)   -- quase em pé, para ser vista de longe
-		base = p(Vector3.new(1.6, 0.9, 8), inclina, aco, Enum.Material.Metal)
+		-- chave de boca quase em pé, com as duas cabeças abertas
+		local aco = Color3.fromRGB(196, 202, 208)
+		local inclina = CFrame.Angles(math.rad(70), 0, 0)
+		p(Vector3.new(1.6, 0.9, 8), inclina, aco, METAL)
 		for _, sz in ipairs({ -1, 1 }) do
-			p(Vector3.new(3.8, 0.9, 1.1), inclina * CFrame.new(0, 0, sz * 4.5), aco, Enum.Material.Metal)
-			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(-1.45, 0, sz * 5.6), aco, Enum.Material.Metal)
-			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(1.45, 0, sz * 5.6), aco, Enum.Material.Metal)
+			p(Vector3.new(3.8, 0.9, 1.1), inclina * CFrame.new(0, 0, sz * 4.5), aco, METAL)
+			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(-1.45, 0, sz * 5.6), aco, METAL)
+			p(Vector3.new(0.9, 0.9, 2.2), inclina * CFrame.new(1.45, 0, sz * 5.6), aco, METAL)
 		end
-		p(Vector3.new(1.65, 0.95, 3.5), inclina, info.cor, Enum.Material.Neon)
-	else
-		base = p(Vector3.new(4.4, 4.4, 4.4), CFrame.new(), Color3.fromRGB(70, 52, 36), Enum.Material.WoodPlanks)
-		for _, e in ipairs({ { 4.6, 0.6, 4.6, 0, 1.8, 0 }, { 4.6, 0.6, 4.6, 0, -1.8, 0 }, { 0.6, 4.6, 4.6, 1.8, 0, 0 }, { 0.6, 4.6, 4.6, -1.8, 0, 0 } }) do
-			p(Vector3.new(e[1], e[2], e[3]), CFrame.new(e[4], e[5], e[6]), info.cor, Enum.Material.Neon)
+		p(Vector3.new(1.65, 0.95, 3.5), inclina, cor, NEON)
+	elseif tipo == "metralhadora" then
+		p(Vector3.new(1.4, 1.6, 4.5), CFrame.new(), escuro, METAL)                                   -- corpo
+		p(Vector3.new(1.46, 0.35, 4.5), CFrame.new(0, 0.7, 0), cor, NEON)                             -- faixa
+		p(Vector3.new(4, 0.7, 0.7), CFrame.new(0, 0.3, -4.2) * deitado, escuro, METAL, CIL)         -- cano
+		p(Vector3.new(0.5, 1, 1), CFrame.new(0, 0.3, -6.3) * deitado, cor, NEON, CIL)               -- boca do cano
+		p(Vector3.new(1, 2.2, 1), CFrame.new(0, -1.6, 0.9) * CFrame.Angles(math.rad(-15), 0, 0), escuro, METAL)   -- cabo
+		p(Vector3.new(0.9, 1.9, 1.1), CFrame.new(0, -1.5, -1.1), cor, NEON)                          -- pente
+		p(Vector3.new(1.2, 1.3, 2.4), CFrame.new(0, -0.2, 3.3), escuro, METAL)                        -- coronha
+	elseif tipo == "foguete" then
+		p(Vector3.new(5.5, 1.5, 1.5), empe, branco, METAL, CIL)                                       -- corpo
+		p(Vector3.new(1.55, 1.55, 1.55), CFrame.new(0, 2.9, 0), cor, NEON, BOLA)                       -- bico
+		p(Vector3.new(0.6, 1.56, 1.56), CFrame.new(0, 1.2, 0) * empe, cor, NEON, CIL)                  -- faixa
+		for k = 0, 3 do
+			local a = k * math.pi / 2
+			p(Vector3.new(0.25, 1.8, 1.5), CFrame.Angles(0, a, 0) * CFrame.new(0, -2.2, 1.1), cor, Enum.Material.SmoothPlastic)   -- aletas
+		end
+		p(Vector3.new(1, 1, 1), CFrame.new(0, -3.3, 0), Color3.fromRGB(255, 190, 60), NEON, BOLA)     -- chama
+	elseif tipo == "minas" then
+		-- bomba redonda com pavio aceso
+		local preto = Color3.fromRGB(28, 28, 32)
+		p(Vector3.new(4, 4, 4), CFrame.new(), preto, Enum.Material.SmoothPlastic, BOLA)                                   -- bola
+		local tampa = CFrame.new(0, 1.75, 0) * CFrame.Angles(0, 0, math.rad(-25))
+		p(Vector3.new(1, 1.5, 1.5), tampa * CFrame.new(0, 0.3, 0) * empe, Color3.fromRGB(60, 60, 66), METAL, CIL)       -- bocal
+		local pavio = Color3.fromRGB(205, 180, 130)
+		p(Vector3.new(0.3, 1.3, 0.3), tampa * CFrame.new(0, 1.3, 0), pavio, Enum.Material.Fabric)                       -- pavio
+		p(Vector3.new(0.3, 1.1, 0.3), tampa * CFrame.new(0.35, 2.15, 0) * CFrame.Angles(0, 0, math.rad(-35)), pavio, Enum.Material.Fabric)
+		p(Vector3.new(0.4, 4.2, 4.2), CFrame.new(0, -0.6, 0) * empe, cor, NEON, CIL).Transparency = 0.4                 -- aro rosa de destaque
+	elseif tipo == "espinhos" then
+		p(Vector3.new(2.8, 2.8, 2.8), CFrame.new(), Color3.fromRGB(70, 72, 78), METAL, BOLA)          -- bola
+		for _, ang in ipairs({ CFrame.new(), CFrame.Angles(0, math.pi / 2, 0), CFrame.Angles(math.pi / 2, 0, 0), CFrame.Angles(0, math.pi / 4, math.pi / 4), CFrame.Angles(0, -math.pi / 4, math.pi / 4) }) do
+			p(Vector3.new(0.7, 0.7, 6.4), ang * CFrame.Angles(0, 0, math.pi / 4), cor, METAL)         -- espinhos atravessando a bola
+		end
+		p(Vector3.new(0.3, 3.1, 3.1), empe, Color3.fromRGB(255, 255, 255), NEON, CIL)                -- aro brilhante
+	elseif tipo == "nitro" then
+		p(Vector3.new(4.6, 2.2, 2.2), empe, cor, METAL, CIL)                                           -- cilindro
+		p(Vector3.new(0.8, 2.26, 2.26), CFrame.new(0, 0.5, 0) * empe, branco, NEON, CIL)              -- faixa
+		p(Vector3.new(0.6, 1, 1), CFrame.new(0, 2.6, 0) * empe, Color3.fromRGB(170, 172, 176), METAL, CIL)   -- válvula
+		p(Vector3.new(1.6, 0.4, 0.4), CFrame.new(0, 3.0, 0), Color3.fromRGB(170, 172, 176), METAL)
+		p(Vector3.new(1.3, 1.3, 1.3), CFrame.new(0, -2.8, 0), Color3.fromRGB(120, 200, 255), NEON, BOLA)   -- chama azul
+	elseif tipo == "escudo" then
+		p(Vector3.new(4.2, 4, 0.6), CFrame.new(0, 0.6, 0), cor, Enum.Material.SmoothPlastic)           -- placa
+		p(Vector3.new(3, 3, 0.6), CFrame.new(0, -1.6, 0) * CFrame.Angles(0, 0, math.pi / 4), cor, Enum.Material.SmoothPlastic)   -- ponta de baixo
+		for _, b in ipairs({ { 4.6, 0.4, 0, 2.75 }, { 0.4, 4.2, -2.2, 0.7 }, { 0.4, 4.2, 2.2, 0.7 } }) do
+			p(Vector3.new(b[1], b[2], 0.7), CFrame.new(b[3], b[4], 0), branco, NEON)                  -- borda
+		end
+		p(Vector3.new(0.6, 3.4, 0.7), CFrame.new(0, 0.3, 0), branco, NEON)                            -- cruz
+		p(Vector3.new(2.6, 0.6, 0.7), CFrame.new(0, 1.0, 0), branco, NEON)
+	end
+	-- encosta o objeto no chão: sobe tudo para que a parte de baixo fique no nível da raiz
+	local cfCaixa, tam = mod:GetBoundingBox()
+	local fundo = cfCaixa.Position.Y - tam.Y / 2
+	for _, x in ipairs(mod:GetChildren()) do
+		if x:IsA("BasePart") and x ~= raiz then
+			x.CFrame = x.CFrame + Vector3.new(0, -fundo, 0)
 		end
 	end
-	mod.PrimaryPart = base
-	if tipo == "reparo" then   -- a própria chave de boca já é o ícone: sem o desenho flutuando em cima
-		local luz = Instance.new("PointLight")
-		luz.Color = info.cor
-		luz.Range = 14
-		luz.Brightness = 1.5
-		luz.Parent = base
-		return mod
-	end
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromScale(5, 5)
-	bb.StudsOffset = Vector3.new(0, 5.5, 0)
-	bb.MaxDistance = 220
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundTransparency = 1
-	t.TextScaled = true
-	t.Text = info.icone
-	t.Parent = bb
-	bb.Parent = base
+	-- destaque: luz forte na cor do item e brilhos em volta
 	local luz = Instance.new("PointLight")
-	luz.Color = info.cor
-	luz.Range = 14
-	luz.Brightness = 1.5
-	luz.Parent = base
+	luz.Color = cor
+	luz.Range = 18
+	luz.Brightness = 3
+	luz.Parent = raiz
+	local brilho = Instance.new("Sparkles")
+	brilho.SparkleColor = cor
+	brilho.Parent = raiz
 	return mod
+end
+
+-- trechos de rua (linha do meio) para sortear onde os itens nascem: sempre no meio de uma rua de verdade
+local trechos, totalRua = {}, 0
+do
+	local SH = M.sh
+	local function margemX(z)
+		if z <= SH[1][2] then
+			return SH[1][1]
+		end
+		for i = 2, #SH do
+			if z <= SH[i][2] then
+				local a, b = SH[i - 1], SH[i]
+				local dz = b[2] - a[2]
+				return a[1] + (b[1] - a[1]) * (z - a[2]) / (dz ~= 0 and dz or 1)
+			end
+		end
+		return SH[#SH][1]
+	end
+	local b = M.b
+	for _, r in ipairs(M.roads) do
+		local nome = r[3]
+		if nome ~= "Descida da orla" and string.sub(nome, 1, 5) ~= "Rampa" then
+			local pts = r[4]
+			for i = 1, #pts / 2 - 1 do
+				local ax, az, bx, bz = pts[2 * i - 1], pts[2 * i], pts[2 * i + 1], pts[2 * i + 2]
+				local L = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+				local mx, mz = (ax + bx) / 2, (az + bz) / 2
+				if L > 6 and mx > b.x0 + 20 and mx < b.x1 - 20 and mz > b.z0 + 20 and mz < b.z1 - 20 and math.min(ax, bx) > margemX(mz) + 15 then
+					totalRua += L
+					table.insert(trechos, { ax, az, bx, bz, L, totalRua })
+				end
+			end
+		end
+	end
+end
+local function pontoNaRua()
+	local alvo = math.random() * totalRua
+	for _, t in ipairs(trechos) do
+		if t[6] >= alvo then
+			local u = 0.1 + math.random() * 0.8   -- evita as pontas, onde as ruas se cruzam
+			return t[1] + (t[3] - t[1]) * u, t[2] + (t[4] - t[2]) * u
+		end
+	end
+	local t = trechos[#trechos]
+	return t[1], t[2]
 end
 
 local function posicaoItem(fixo)
@@ -654,9 +758,7 @@ local function posicaoItem(fixo)
 		return fixo[1], fixo[2]
 	end
 	for k = 1, 80 do
-		local sp = M.spawns[math.random(1, #M.spawns)]
-		local off = (math.random() - 0.5) * 50
-		local x, z = sp[1] + sp[3] * off, sp[2] + sp[4] * off
+		local x, z = pontoNaRua()
 		local longe = true
 		for _, m in ipairs(carrosVivos()) do
 			if chao(m.PrimaryPart.Position - Vector3.new(x * S, 0, z * S)).Magnitude < 30 * S then
@@ -672,8 +774,7 @@ local function posicaoItem(fixo)
 			return x, z
 		end
 	end
-	local sp = M.spawns[math.random(1, #M.spawns)]
-	return sp[1], sp[2]
+	return pontoNaRua()
 end
 
 local function colocarItem(it)
@@ -685,7 +786,7 @@ local function colocarItem(it)
 	end
 	it.x, it.z = posicaoItem(it.fixo)
 	it.visual = visualItem(it.tipo)
-	local base = CFrame.new(it.x * S, 1.6 * S, it.z * S)
+	local base = CFrame.new(it.x * S, 0.8, it.z * S)   -- rente ao chão (a parte de baixo do objeto fica nesta altura)
 	it.visual:PivotTo(base)
 	it.visual:SetAttribute("Base", base)
 	it.visual.Parent = pastaItens

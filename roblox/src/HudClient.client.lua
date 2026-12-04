@@ -320,23 +320,71 @@ local paredeVisual = Instance.new("Folder")
 paredeVisual.Name = "ZonaVisual"
 paredeVisual.Parent = workspace
 local paredes, brasas = {}, {}
+-- texturas de partícula que já vêm com o Roblox (não precisa enviar imagem)
+local TEX_FUMACA = "rbxasset://textures/particles/smoke_main.dds"
+local TEX_FOGO = "rbxasset://textures/particles/fire_main.dds"
+local function seq(pares)
+	local t = {}
+	for _, q in ipairs(pares) do
+		table.insert(t, NumberSequenceKeypoint.new(q[1], q[2]))
+	end
+	return NumberSequence.new(t)
+end
 for i = 1, N do
+	-- coluna de fumaça: parede bem clarinha + nuvens subindo de dentro dela
 	local p = Instance.new("Part")
 	p.Anchored, p.CanCollide, p.CanQuery, p.CanTouch, p.CastShadow = true, false, false, false, false
 	p.Material = Enum.Material.SmoothPlastic
-	p.Color = Color3.fromRGB(112, 100, 92)
-	p.Transparency = 0.45
+	p.Color = Color3.fromRGB(96, 86, 78)
+	p.Transparency = 0.82
 	p.Parent = paredeVisual
 	paredes[i] = p
+	local fumaca = Instance.new("ParticleEmitter")
+	fumaca.Name = "Fumaca"
+	fumaca.Texture = TEX_FUMACA
+	fumaca.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(150, 110, 80)),
+		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(118, 108, 100)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(150, 144, 138)),
+	})
+	fumaca.Size = seq({ { 0, 22 }, { 1, 48 } })
+	fumaca.Transparency = seq({ { 0, 1 }, { 0.15, 0.35 }, { 0.7, 0.55 }, { 1, 1 } })
+	fumaca.Lifetime = NumberRange.new(4, 6)
+	fumaca.Speed = NumberRange.new(4, 9)
+	fumaca.SpreadAngle = Vector2.new(25, 25)
+	fumaca.Rotation = NumberRange.new(0, 360)
+	fumaca.RotSpeed = NumberRange.new(-15, 15)
+	fumaca.EmissionDirection = Enum.NormalId.Top
+	fumaca.Shape = Enum.ParticleEmitterShape.Box
+	fumaca.ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume
+	fumaca.LightInfluence = 0.6
+	fumaca.Rate = 0
+	fumaca.Parent = p
+	-- base da queimada: faixa alaranjada + brasas subindo
 	local b = Instance.new("Part")
 	b.Anchored, b.CanCollide, b.CanQuery, b.CanTouch, b.CastShadow = true, false, false, false, false
 	b.Material = Enum.Material.Neon
 	b.Color = Color3.fromRGB(255, 110, 30)
-	b.Transparency = 0.35
+	b.Transparency = 0.75
 	b.Parent = paredeVisual
 	brasas[i] = b
+	local fogo = Instance.new("ParticleEmitter")
+	fogo.Name = "Brasa"
+	fogo.Texture = TEX_FOGO
+	fogo.Color = ColorSequence.new(Color3.fromRGB(255, 150, 50), Color3.fromRGB(255, 70, 20))
+	fogo.LightEmission = 1
+	fogo.Size = seq({ { 0, 3 }, { 1, 0.5 } })
+	fogo.Transparency = seq({ { 0, 0.2 }, { 1, 1 } })
+	fogo.Lifetime = NumberRange.new(0.8, 1.6)
+	fogo.Speed = NumberRange.new(6, 14)
+	fogo.SpreadAngle = Vector2.new(30, 30)
+	fogo.EmissionDirection = Enum.NormalId.Top
+	fogo.Shape = Enum.ParticleEmitterShape.Box
+	fogo.Rate = 0
+	fogo.Parent = b
 end
 local raioDesenhado = -1
+local larguraSeg = 1
 local function desenharZona(cx, cz, r)
 	if math.abs(r - raioDesenhado) < 0.2 then
 		return
@@ -344,15 +392,28 @@ local function desenharZona(cx, cz, r)
 	raioDesenhado = r
 	local R = math.max(r, 0.5) * S
 	local larg = 2 * math.pi * R / N * 1.04
+	larguraSeg = math.min(larg, 2000)
 	local alt = 38 * S
 	for i = 1, N do
 		local a = (i - 0.5) / N * 2 * math.pi
 		local pos = Vector3.new(cx * S + math.cos(a) * R, 0, cz * S + math.sin(a) * R)
 		local cf = CFrame.lookAt(pos, pos + Vector3.new(math.cos(a), 0, math.sin(a)))
-		paredes[i].Size = Vector3.new(math.min(larg, 2000), alt, 2)
-		paredes[i].CFrame = cf + Vector3.new(0, alt / 2 + 3 * S, 0)
-		brasas[i].Size = Vector3.new(math.min(larg, 2000), 3 * S, 2.2)
-		brasas[i].CFrame = cf + Vector3.new(0, 1.5 * S, 0)
+		paredes[i].Size = Vector3.new(larguraSeg, alt, 6)
+		paredes[i].CFrame = cf + Vector3.new(0, alt / 2 + 2 * S, 0)
+		brasas[i].Size = Vector3.new(larguraSeg, 2 * S, 3)
+		brasas[i].CFrame = cf + Vector3.new(0, 1 * S, 0)
+	end
+end
+-- só solta fumaça nos trechos perto da câmera (economiza o celular)
+local function ajustarFumaca(camPos)
+	for i = 1, N do
+		local d = (paredes[i].Position - Vector3.new(camPos.X, paredes[i].Position.Y, camPos.Z)).Magnitude
+		local perto = d < 700
+		local f, g = paredes[i]:FindFirstChild("Fumaca"), brasas[i]:FindFirstChild("Brasa")
+		if f and g then
+			f.Rate = perto and math.clamp(larguraSeg / 28, 0.5, 14) or 0
+			g.Rate = perto and math.clamp(larguraSeg / 10, 1, 30) or 0
+		end
 	end
 end
 local function mostrarParede(v)
@@ -468,6 +529,7 @@ RunService.RenderStepped:Connect(function()
 		local zx, zz, r = zona:GetAttribute("X") or 0, zona:GetAttribute("Z") or 0, zona:GetAttribute("Raio") or 1e9
 		mostrarParede(true)
 		desenharZona(zx, zz, r)
+		ajustarFumaca(cam.CFrame.Position)
 		local fase, resta = zona:GetAttribute("Fase"), zona:GetAttribute("Restante") or 0
 		local alvo = cam.CameraSubject
 		local pos = alvo and alvo:IsA("BasePart") and alvo.Position or (alvo and alvo:IsA("Humanoid") and alvo.RootPart and alvo.RootPart.Position) or cam.Focus.Position
@@ -557,7 +619,7 @@ RunService.RenderStepped:Connect(function()
 		for _, it in ipairs(itens:GetChildren()) do
 			local base = it:GetAttribute("Base")
 			if base and it:IsA("Model") then
-				it:PivotTo(base * CFrame.new(0, math.sin(t * 2.5 + base.X) * 0.9, 0) * CFrame.Angles(0, t * 1.6, 0))
+				it:PivotTo(base * CFrame.new(0, (math.sin(t * 2.5 + base.X) + 1) * 0.3, 0) * CFrame.Angles(0, t * 1.6, 0))   -- balança só um pouquinho, sem afundar no chão
 			end
 		end
 	end
