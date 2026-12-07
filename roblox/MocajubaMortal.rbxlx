@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R19 · etapa 4 (sons)"
+Config.VERSAO = "R20 · etapa 4 (sons)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -97,7 +97,7 @@ Config.SONS = {
 	nitro = { id = "128087930439685", vol = 1.0 },
 	rio = { id = "94697690104755", vol = 1.0 },
 	cigarras = { id = "89584011698530", vol = 1.0 },
-	musica_garagem = { id = "124583697495697", vol = 0.45 },
+	musica_garagem = { id = "88974261745634", vol = 0.4 },
 	tiro = { id = "106582143838533", vol = 0.28 },
 	ting = { id = "78527379526532", vol = 0.25 },
 	foguete = { id = "125263723622764", vol = 0.5 },
@@ -4256,6 +4256,27 @@ local player = Players.LocalPlayer
 local rEscolher = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("EscolherCarro")
 local vitrine = ReplicatedStorage:WaitForChild("ModelosCarros")
 
+-- bip ao trocar de carro (o mesmo som "bip" do jogo)
+local SoundService = game:GetService("SoundService")
+local bipSom
+do
+	local info = Config.SONS and Config.SONS.bip
+	if info and info.id and info.id ~= "" then
+		bipSom = Instance.new("Sound")
+		bipSom.Name = "BipGaragem"
+		bipSom.SoundId = "rbxassetid://" .. tostring(info.id)
+		bipSom.Volume = 0.7
+		bipSom.Parent = SoundService
+	end
+end
+local function bip(agudo)
+	if bipSom then
+		bipSom.PlaybackSpeed = agudo and 1.25 or 1
+		bipSom.TimePosition = 0
+		bipSom:Play()
+	end
+end
+
 local LARANJA = Color3.fromRGB(255, 122, 47)
 local gui = Instance.new("ScreenGui")
 gui.Name = "Garagem"
@@ -4410,6 +4431,7 @@ for i, tipo in ipairs(Config.ORDEM_CARROS) do
 		barra.Parent = fundo
 	end
 	cartao.Activated:Connect(function()
+		bip(true)
 		marcar(tipo)
 		rEscolher:FireServer(tipo)
 	end)

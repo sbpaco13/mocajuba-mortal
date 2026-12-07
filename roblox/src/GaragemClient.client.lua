@@ -8,6 +8,27 @@ local player = Players.LocalPlayer
 local rEscolher = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("EscolherCarro")
 local vitrine = ReplicatedStorage:WaitForChild("ModelosCarros")
 
+-- bip ao trocar de carro (o mesmo som "bip" do jogo)
+local SoundService = game:GetService("SoundService")
+local bipSom
+do
+	local info = Config.SONS and Config.SONS.bip
+	if info and info.id and info.id ~= "" then
+		bipSom = Instance.new("Sound")
+		bipSom.Name = "BipGaragem"
+		bipSom.SoundId = "rbxassetid://" .. tostring(info.id)
+		bipSom.Volume = 0.7
+		bipSom.Parent = SoundService
+	end
+end
+local function bip(agudo)
+	if bipSom then
+		bipSom.PlaybackSpeed = agudo and 1.25 or 1
+		bipSom.TimePosition = 0
+		bipSom:Play()
+	end
+end
+
 local LARANJA = Color3.fromRGB(255, 122, 47)
 local gui = Instance.new("ScreenGui")
 gui.Name = "Garagem"
@@ -162,6 +183,7 @@ for i, tipo in ipairs(Config.ORDEM_CARROS) do
 		barra.Parent = fundo
 	end
 	cartao.Activated:Connect(function()
+		bip(true)
 		marcar(tipo)
 		rEscolher:FireServer(tipo)
 	end)
