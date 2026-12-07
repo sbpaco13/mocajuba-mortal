@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R20 · etapa 4 (sons)"
+Config.VERSAO = "R21 · etapa 4 (sons)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -89,7 +89,7 @@ Config.SONS = {
 	nitro = { id = "128087930439685", vol = 1.0 },
 	rio = { id = "94697690104755", vol = 1.0 },
 	cigarras = { id = "89584011698530", vol = 1.0 },
-	musica_garagem = { id = "88974261745634", vol = 0.4 },
+	musica_garagem = { id = "88974261745634", vol = 0.55 },
 	tiro = { id = "106582143838533", vol = 0.28 },
 	ting = { id = "78527379526532", vol = 0.25 },
 	foguete = { id = "125263723622764", vol = 0.5 },

@@ -214,6 +214,9 @@ RunService.RenderStepped:Connect(function(dt)
 	local emJogo = estado == "contagem" or estado == "jogo" or estado == "fim"
 	local foco = cam.CameraSubject
 	local focoModelo = foco and foco:FindFirstAncestorWhichIsA("Model")
+	-- com a música tocando (garagem aberta ou entre partidas), motor e ambiente ficam bem baixinhos
+	local tocarMus = garagemAberta() or estado == "espera" or estado == "fim"
+	local abafar = tocarMus and 0.08 or 1
 
 	-- motores: só dos carros vivos perto da câmera
 	local pasta = workspace:FindFirstChild("Carros")
@@ -241,11 +244,11 @@ RunService.RenderStepped:Connect(function(dt)
 					e.som.PlaybackSpeed = aproximar(e.som.PlaybackSpeed, vel, dt, 10)
 					local base = SONS[e.eletrico and "motor_eletrico" or "motor"].vol or 1
 					-- o carro que estou seguindo fica mais alto que os outros
-					e.som.Volume = base * vol * (m == focoModelo and 1 or 0.7)
+					e.som.Volume = aproximar(e.som.Volume, base * vol * (m == focoModelo and 1 or 0.7) * abafar, dt, 6)
 				end
 				if e.nitro then
 					local alvoN = (m:GetAttribute("Nitro") or 0) > 0 and (SONS.nitro.vol or 1) * 0.6 or 0
-					e.nitro.Volume = aproximar(e.nitro.Volume, alvoN, dt, 8)
+					e.nitro.Volume = aproximar(e.nitro.Volume, alvoN * abafar, dt, 8)
 				end
 			end
 		end
@@ -262,7 +265,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if emJogo and focoModelo and focoModelo.PrimaryPart and not focoModelo:GetAttribute("Morto") then
 			local ch = focoModelo.PrimaryPart
 			local lateral = math.abs(ch.AssemblyLinearVelocity:Dot(ch.CFrame.RightVector)) / S
-			alvoP = math.clamp((lateral - 3) / 8, 0, 1) * (SONS.pneu.vol or 1) * 0.5
+			alvoP = math.clamp((lateral - 3) / 8, 0, 1) * (SONS.pneu.vol or 1) * 0.5 * abafar
 		end
 		pneu.Volume = aproximar(pneu.Volume, alvoP, dt, 10)
 	end
@@ -271,15 +274,14 @@ RunService.RenderStepped:Connect(function(dt)
 	if rio then
 		local x, z = camPos.X / S, camPos.Z / S
 		local d = math.max(0, x - margemX(z))
-		rio.Volume = aproximar(rio.Volume, VOL_RIO * 0.35 * math.clamp(1 - d / 120, 0, 1), dt, 2)
+		rio.Volume = aproximar(rio.Volume, VOL_RIO * 0.35 * math.clamp(1 - d / 120, 0, 1) * abafar, dt, 2)
 	end
 	if cigarras then
-		cigarras.Volume = aproximar(cigarras.Volume, VOL_CIG * 0.08, dt, 1)
+		cigarras.Volume = aproximar(cigarras.Volume, VOL_CIG * 0.08 * abafar, dt, 1)
 	end
 
 	-- música: com a garagem aberta ou entre partidas
 	if musica then
-		local tocarMus = garagemAberta() or estado == "espera" or estado == "fim"
 		local alvoM = tocarMus and VOL_MUS or 0
 		musica.Volume = aproximar(musica.Volume, alvoM, dt, tocarMus and 1.5 or 3)
 		if alvoM > 0 and not musica.IsPlaying then
