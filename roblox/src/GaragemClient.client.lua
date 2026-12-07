@@ -21,6 +21,24 @@ do
 		bipSom.Parent = SoundService
 	end
 end
+-- confirmação do PRONTO: o mesmo "item pegado" do jogo (três notinhas subindo)
+local okSom
+do
+	local info = Config.SONS and Config.SONS.item
+	if info and info.id and info.id ~= "" then
+		okSom = Instance.new("Sound")
+		okSom.Name = "ProntoGaragem"
+		okSom.SoundId = "rbxassetid://" .. tostring(info.id)
+		okSom.Volume = 0.8
+		okSom.Parent = SoundService
+	end
+end
+local function confirmar()
+	if okSom then
+		okSom.TimePosition = 0
+		okSom:Play()
+	end
+end
 local function bip(agudo)
 	if bipSom then
 		bipSom.PlaybackSpeed = agudo and 1.25 or 1
@@ -198,6 +216,7 @@ abrir.Activated:Connect(function()
 	painel.Visible = not painel.Visible
 end)
 fechar.Activated:Connect(function()
+	confirmar()
 	painel.Visible = false
 end)
 
