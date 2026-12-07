@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R17 · etapa 3 (prédios)"
+Config.VERSAO = "R18 · etapa 4 (espectador)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -1815,6 +1815,8 @@ local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
+local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
+local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
 pastaRemotos.Parent = ReplicatedStorage
 
@@ -2029,6 +2031,7 @@ morrer = function(m, causa)
 	local causaFinal = (matador and g) and g.causa or causa
 	local nome = nomeDe(m)
 	if matador and matador ~= m then
+		m:SetAttribute("Matador", matador.Name)   -- o espectador começa assistindo quem destruiu
 		rFeed:FireAllClients(("%s %s %s"):format(nomeDe(matador), ICONE[causaFinal] or "💥", nome))
 		somarPlacar(donoDe(matador), "Destruições")
 	else
@@ -2971,6 +2974,13 @@ local function novaRodada()
 	return modo
 end
 
+rPular.OnServerEvent:Connect(function(player)
+	local m = Carros.de(player)
+	if estado() == "jogo" and not (m and vivo(m)) then
+		pedidoPular = true
+	end
+end)
+
 local function loopRodadas()
 	while not workspace:GetAttribute("MapaPronto") do
 		task.wait(0.5)
@@ -2982,6 +2992,7 @@ local function loopRodadas()
 		end
 		local modo = novaRodada()
 		local fimTotal = nil
+		pedidoPular = false
 		while true do
 			task.wait(0.25)
 			local agora = #jogadoresProntos()
@@ -3014,13 +3025,12 @@ local function loopRodadas()
 					end
 				end
 				local comBots = #Bots.lista() > 0
-				-- com bots: se todas as pessoas já foram destruídas, não faz ninguém esperar a briga dos bots
-				if humanosVivos == 0 and comBots and #vivos > 1 then
-					fimTotal = fimTotal or os.clock()
-				else
-					fimTotal = nil
+				-- com bots: quem já foi destruído assiste aos que restam; se não sobrou nenhuma pessoa, alguém pode pedir para pular
+				if humanosVivos > 0 then
+					pedidoPular = false   -- ainda tem gente jogando: ninguém pula
 				end
-				if #vivos <= 1 or (not comBots and agora < 2) or (fimTotal and os.clock() - fimTotal > 4) then
+				local pulou = humanosVivos == 0 and comBots and pedidoPular
+				if #vivos <= 1 or (not comBots and agora < 2) or pulou then
 					definirEstado("fim")
 					local venc = #vivos == 1 and vivos[1] or nil
 					if venc then
@@ -4632,18 +4642,52 @@ local function circulo(cor, espessura)
 	st.Parent = f
 	return f
 end
--- área com fumaça: um anel bem grosso em volta do círculo escurece tudo o que está fora da zona
-local NEVOA = TAM * 3
-local nevoa = caixa({ Parent = mundo, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 4 })
-do
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0.5, 0)
-	c.Parent = nevoa
-	local st = Instance.new("UIStroke")
-	st.Color = Color3.fromRGB(62, 48, 40)
-	st.Transparency = 0.25
-	st.Thickness = NEVOA
-	st.Parent = nevoa
+-- área com fumaça: faixas horizontais escuras cobrindo o que está fora do círculo
+-- (antes era um anel com contorno gigante, que o Roblox deixa de desenhar quando o círculo fica grande)
+local NFAIXAS = 46
+local ALT_FAIXA = TAM / NFAIXAS
+local COR_NEVOA = Color3.fromRGB(62, 48, 40)
+local faixasNevoa = {}
+for i = 1, NFAIXAS do
+	local par = {}
+	for k = 1, 2 do
+		par[k] = caixa({ Parent = mundo, BackgroundColor3 = COR_NEVOA, BackgroundTransparency = 0.25, ZIndex = 4, Visible = false })
+	end
+	faixasNevoa[i] = par
+end
+-- cx, cz, R em pixels do radar; ox, oz = canto do radar em coordenadas do "mundo"
+local function desenharNevoa(cx, cz, R, ox, oz)
+	for i = 1, NFAIXAS do
+		local y0 = (i - 1) * ALT_FAIXA
+		local yc = y0 + ALT_FAIXA / 2
+		local dy = yc - cz
+		local a, b   -- trecho de dentro (sem fumaça) nesta faixa
+		if math.abs(dy) < R then
+			local meia = math.sqrt(R * R - dy * dy)
+			a, b = cx - meia, cx + meia
+		else
+			a, b = TAM, TAM
+		end
+		local esq, dir = faixasNevoa[i][1], faixasNevoa[i][2]
+		local larE = math.clamp(a, 0, TAM)
+		esq.Visible = larE > 0.5
+		if esq.Visible then
+			esq.Position = UDim2.fromOffset(ox, oz + y0)
+			esq.Size = UDim2.fromOffset(math.ceil(larE), math.ceil(ALT_FAIXA) + 1)
+		end
+		local iniD = math.clamp(b, 0, TAM)
+		dir.Visible = iniD < TAM - 0.5 and b > a
+		if dir.Visible then
+			dir.Position = UDim2.fromOffset(ox + iniD, oz + y0)
+			dir.Size = UDim2.fromOffset(math.ceil(TAM - iniD), math.ceil(ALT_FAIXA) + 1)
+		end
+	end
+end
+local function esconderNevoa()
+	for i = 1, NFAIXAS do
+		faixasNevoa[i][1].Visible = false
+		faixasNevoa[i][2].Visible = false
+	end
 end
 local circAtual = circulo(LARANJA, 4)
 local circProx = circulo(Color3.new(1, 1, 1), 2)
@@ -4685,24 +4729,73 @@ Remotos:WaitForChild("Feed").OnClientEvent:Connect(function(t)
 	end)
 end)
 
----------------------------------------------------------------- espectador
-local espTxt = texto({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90), Size = UDim2.fromOffset(460, 30), Text = "", Font = Enum.Font.GothamBold, Visible = false })
-local botaoProx = Instance.new("TextButton")
-botaoProx.AnchorPoint = Vector2.new(0.5, 1)
-botaoProx.Position = UDim2.new(0.5, 0, 1, -40)
-botaoProx.Size = UDim2.fromOffset(200, 42)
-botaoProx.BackgroundColor3 = Color3.fromRGB(30, 26, 24)
-botaoProx.BackgroundTransparency = 0.2
-botaoProx.Font = Enum.Font.GothamBold
-botaoProx.TextScaled = true
-botaoProx.TextColor3 = Color3.new(1, 1, 1)
-botaoProx.Text = "▶ Próximo carro"
-botaoProx.Visible = false
-arredondar(botaoProx, 10)
-botaoProx.Parent = gui
-local indiceEsp = 1
-botaoProx.Activated:Connect(function()
-	indiceEsp += 1
+---------------------------------------------------------------- espectador: ◀ nome ▶ (e "próxima partida" quando não sobrou nenhuma pessoa)
+local rPular = Remotos:WaitForChild("Pular")
+local espPainel = caixa({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -64), Size = UDim2.fromOffset(420, 64), BackgroundColor3 = Color3.fromRGB(20, 18, 17), BackgroundTransparency = 0.25, Visible = false })
+arredondar(espPainel, 14)
+local function botaoEsp(props)
+	local b = Instance.new("TextButton")
+	b.BackgroundColor3 = Color3.fromRGB(255, 122, 47)
+	b.Font = Enum.Font.GothamBlack
+	b.TextScaled = true
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.AutoButtonColor = true
+	for k, v in pairs(props) do
+		b[k] = v
+	end
+	arredondar(b, 10)
+	b.Parent = props.Parent or gui
+	return b
+end
+local espAnt = botaoEsp({ Parent = espPainel, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(52, 48), Text = "◀" })
+local espProx = botaoEsp({ Parent = espPainel, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(52, 48), Text = "▶" })
+texto({ Parent = espPainel, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.new(1, -140, 0, 16), Text = "👀 ESPECTADOR", TextColor3 = Color3.fromRGB(255, 196, 140), Font = Enum.Font.GothamBold })
+local espNome = texto({ Parent = espPainel, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 24), Size = UDim2.new(1, -140, 0, 32), Text = "" })
+local espPular = botaoEsp({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -136), Size = UDim2.fromOffset(250, 40), Text = "⏭ Próxima partida", BackgroundColor3 = Color3.fromRGB(60, 140, 80), Visible = false })
+local alvoEsp = nil      -- carro que estou assistindo
+local morteEm = nil      -- quando meu carro foi destruído
+local matadorNome = nil  -- quem me destruiu (começo assistindo ele)
+local function vivosParaAssistir()
+	local vivos = {}
+	local pasta = workspace:FindFirstChild("Carros")
+	for _, c in ipairs(pasta and pasta:GetChildren() or {}) do
+		if not c:GetAttribute("Morto") and c.PrimaryPart then
+			table.insert(vivos, c)
+		end
+	end
+	table.sort(vivos, function(a, b)
+		return a.Name < b.Name
+	end)
+	return vivos
+end
+local function trocarEsp(dir)
+	local vivos = vivosParaAssistir()
+	if #vivos == 0 then
+		return
+	end
+	local i = table.find(vivos, alvoEsp) or 0
+	alvoEsp = vivos[(i - 1 + dir) % #vivos + 1]
+end
+espAnt.Activated:Connect(function()
+	trocarEsp(-1)
+end)
+espProx.Activated:Connect(function()
+	trocarEsp(1)
+end)
+espPular.Activated:Connect(function()
+	rPular:FireServer()
+	espPular.Text = "⏳ começando..."
+end)
+UserInputService.InputBegan:Connect(function(input, processado)
+	if processado or not espPainel.Visible then
+		return
+	end
+	local k = input.KeyCode
+	if k == Enum.KeyCode.Left or k == Enum.KeyCode.A or k == Enum.KeyCode.Q or k == Enum.KeyCode.ButtonL1 then
+		trocarEsp(-1)
+	elseif k == Enum.KeyCode.Right or k == Enum.KeyCode.D or k == Enum.KeyCode.E or k == Enum.KeyCode.ButtonR1 then
+		trocarEsp(1)
+	end
 end)
 
 ---------------------------------------------------------------- parede de fumaça (desenhada só neste aparelho)
@@ -4895,25 +4988,47 @@ RunService.RenderStepped:Connect(function()
 	-- quantos ainda estão inteiros
 	vivosTxt.Text = modo == "batalha" and ("🚗 Restam " .. (workspace:GetAttribute("Vivos") or 0)) or "🚗 Modo treino"
 
-	-- espectador: assiste aos carros que ainda estão inteiros
+	-- espectador: assiste aos carros que ainda estão inteiros (como no jogo do navegador)
 	local cam = workspace.CurrentCamera
 	local assistindo = (estado == "jogo" or estado == "fim") and not vivoEu and modo == "batalha"
-	espTxt.Visible, botaoProx.Visible = assistindo, assistindo
+	espPainel.Visible = assistindo
+	if not assistindo then
+		alvoEsp, morteEm, matadorNome = nil, nil, nil
+		espPular.Visible = false
+		espPular.Text = "⏭ Próxima partida"
+	end
 	if assistindo then
-		local vivos = {}
-		local pasta = workspace:FindFirstChild("Carros")
-		for _, c in ipairs(pasta and pasta:GetChildren() or {}) do
-			if not c:GetAttribute("Morto") and c.PrimaryPart then
-				table.insert(vivos, c)
+		if not morteEm then
+			morteEm = os.clock()
+			matadorNome = m and m:GetAttribute("Matador")
+			alvoEsp = m   -- primeiro mostra o meu carro destruído
+		end
+		matadorNome = matadorNome or (m and m:GetAttribute("Matador"))
+		local vivos = vivosParaAssistir()
+		if os.clock() - morteEm > 2.6 and (not alvoEsp or not alvoEsp.Parent or alvoEsp:GetAttribute("Morto")) then
+			local pasta = workspace:FindFirstChild("Carros")
+			local matador = matadorNome and pasta and pasta:FindFirstChild(matadorNome)
+			if matador and not matador:GetAttribute("Morto") and alvoEsp == m then
+				alvoEsp = matador
+			else
+				alvoEsp = vivos[1]
 			end
 		end
-		if #vivos > 0 then
-			local alvo = vivos[(indiceEsp - 1) % #vivos + 1]
-			if cam.CameraSubject ~= alvo.PrimaryPart then
-				cam.CameraType = Enum.CameraType.Custom
-				cam.CameraSubject = alvo.PrimaryPart
+		-- sem nenhuma pessoa viva: dá para pular a briga dos bots
+		local gente = 0
+		for _, c in ipairs(vivos) do
+			if not c:GetAttribute("Bot") then
+				gente += 1
 			end
-			espTxt.Text = "👀 Assistindo: " .. (alvo:GetAttribute("NomeJogador") or "?")
+		end
+		espPular.Visible = estado == "jogo" and gente == 0 and #vivos > 1
+		if alvoEsp and alvoEsp.Parent then
+			local foco = alvoEsp:FindFirstChild("Banco") or alvoEsp.PrimaryPart
+			if foco and cam.CameraSubject ~= foco then
+				cam.CameraType = Enum.CameraType.Custom
+				cam.CameraSubject = foco
+			end
+			espNome.Text = (alvoEsp == m) and "você 💥" or (alvoEsp:GetAttribute("NomeJogador") or "?")
 		end
 	elseif vivoEu then
 		-- câmera de veículo do Roblox: segue o banco do carro e fica sempre atrás dele
@@ -4977,9 +5092,9 @@ RunService.RenderStepped:Connect(function()
 			local zx, zz = zona:GetAttribute("X") or 0, zona:GetAttribute("Z") or 0
 			local r, prox = zona:GetAttribute("Raio") or 0, zona:GetAttribute("Proximo") or 0
 			circAtual.Visible = true
-			nevoa.Visible = true
-			nevoa.Position = UDim2.fromOffset(zx * ESC, zz * ESC)
-			nevoa.Size = UDim2.fromOffset(2 * r * ESC + NEVOA, 2 * r * ESC + NEVOA)   -- a borda interna do anel fica exatamente no raio
+			-- canto de cima/esquerda do radar no sistema do "mundo" (onde ficam ruas, círculos e carros)
+			local ox, oz = px * ESC - TAM / 2, pz * ESC - TAM / 2
+			desenharNevoa(TAM / 2 + (zx - px) * ESC, TAM / 2 + (zz - pz) * ESC, r * ESC, ox, oz)
 			circAtual.Position = UDim2.fromOffset(zx * ESC, zz * ESC)
 			circAtual.Size = UDim2.fromOffset(2 * r * ESC, 2 * r * ESC)
 			circProx.Visible = prox > 0 and prox < r - 1
@@ -4993,7 +5108,8 @@ RunService.RenderStepped:Connect(function()
 				fumacaLonge.Text = ("🔥 fumaça a %d m"):format(math.floor(ate / 10 + 0.5) * 10)
 			end
 		else
-			circAtual.Visible, circProx.Visible, nevoa.Visible = false, false, false
+			circAtual.Visible, circProx.Visible = false, false
+			esconderNevoa()
 			fumacaLonge.Visible = false
 		end
 		local n = 0

@@ -27,6 +27,8 @@ local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
+local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
+local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
 pastaRemotos.Parent = ReplicatedStorage
 
@@ -241,6 +243,7 @@ morrer = function(m, causa)
 	local causaFinal = (matador and g) and g.causa or causa
 	local nome = nomeDe(m)
 	if matador and matador ~= m then
+		m:SetAttribute("Matador", matador.Name)   -- o espectador começa assistindo quem destruiu
 		rFeed:FireAllClients(("%s %s %s"):format(nomeDe(matador), ICONE[causaFinal] or "💥", nome))
 		somarPlacar(donoDe(matador), "Destruições")
 	else
@@ -1183,6 +1186,13 @@ local function novaRodada()
 	return modo
 end
 
+rPular.OnServerEvent:Connect(function(player)
+	local m = Carros.de(player)
+	if estado() == "jogo" and not (m and vivo(m)) then
+		pedidoPular = true
+	end
+end)
+
 local function loopRodadas()
 	while not workspace:GetAttribute("MapaPronto") do
 		task.wait(0.5)
@@ -1194,6 +1204,7 @@ local function loopRodadas()
 		end
 		local modo = novaRodada()
 		local fimTotal = nil
+		pedidoPular = false
 		while true do
 			task.wait(0.25)
 			local agora = #jogadoresProntos()
@@ -1226,13 +1237,12 @@ local function loopRodadas()
 					end
 				end
 				local comBots = #Bots.lista() > 0
-				-- com bots: se todas as pessoas já foram destruídas, não faz ninguém esperar a briga dos bots
-				if humanosVivos == 0 and comBots and #vivos > 1 then
-					fimTotal = fimTotal or os.clock()
-				else
-					fimTotal = nil
+				-- com bots: quem já foi destruído assiste aos que restam; se não sobrou nenhuma pessoa, alguém pode pedir para pular
+				if humanosVivos > 0 then
+					pedidoPular = false   -- ainda tem gente jogando: ninguém pula
 				end
-				if #vivos <= 1 or (not comBots and agora < 2) or (fimTotal and os.clock() - fimTotal > 4) then
+				local pulou = humanosVivos == 0 and comBots and pedidoPular
+				if #vivos <= 1 or (not comBots and agora < 2) or pulou then
 					definirEstado("fim")
 					local venc = #vivos == 1 and vivos[1] or nil
 					if venc then
