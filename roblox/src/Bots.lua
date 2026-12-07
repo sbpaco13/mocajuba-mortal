@@ -387,8 +387,8 @@ local function decidir(cer)
 	for _, outro in ipairs(api.carrosVivos()) do
 		if outro ~= m then
 			local d = chao(outro.PrimaryPart.Position - pos).Magnitude / S
-			-- quem é humano chama um pouco mais de atenção que outro bot
-			local peso = d * (Bots.ehBot(outro) and 1.15 or 1)
+			-- bots brigam bastante entre si (para não caírem todos em cima da pessoa)
+			local peso = d * (Bots.ehBot(outro) and 1 or 1.15)
 			if peso < md then
 				melhor, md = outro, peso
 			end
@@ -602,7 +602,7 @@ local function dirigir(cer, dt)
 	else
 		cer.rajada = math.max(0, cer.rajada - dt * 2)
 	end
-	local atirando = mirando and cer.rajada > cer.reacao and (cer.rajada % 2.0) < 1.3
+	local atirando = mirando and cer.rajada > cer.reacao and (cer.rajada % 2.2) < 1.0
 	if atirando ~= cer.atirando then
 		cer.atirando = atirando
 		api.atirar(cer.bot, atirando)

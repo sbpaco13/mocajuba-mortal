@@ -181,6 +181,10 @@ local function dano(m, valor, autor, causa)
 	if causa ~= "zona" and (m:GetAttribute("Escudo") or 0) > 0 then
 		return
 	end
+	-- bot machucando gente: dano reduzido (as crianças têm que ter chance)
+	if autor and autor ~= m and autor:GetAttribute("Bot") and not m:GetAttribute("Bot") then
+		valor *= Config.BOTS.danoEmGente or 1
+	end
 	if autor and autor ~= m then
 		ultimoGolpe[m] = { autor = autor, causa = causa, t = os.clock() }
 	end

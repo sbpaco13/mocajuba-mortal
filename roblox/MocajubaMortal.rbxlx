@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R16 · etapa 3 (prédios)"
+Config.VERSAO = "R17 · etapa 3 (prédios)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -89,7 +89,8 @@ Config.ZONA = {
 Config.SILABAS = { "MO", "CA", "JU", "BA" }
 
 -- bots: completam a sala até TOTAL carros (nível 1 = normal; menor = mais bonzinhos)
-Config.BOTS = { ativo = true, total = 8, nivel = 0.8 }
+-- danoEmGente: quanto do dano de um bot chega no carro de uma pessoa (0.45 = menos da metade)
+Config.BOTS = { ativo = true, total = 8, nivel = 0.7, danoEmGente = 0.45 }
 
 return Config
 ]]></string>
@@ -695,8 +696,8 @@ local function decidir(cer)
 	for _, outro in ipairs(api.carrosVivos()) do
 		if outro ~= m then
 			local d = chao(outro.PrimaryPart.Position - pos).Magnitude / S
-			-- quem é humano chama um pouco mais de atenção que outro bot
-			local peso = d * (Bots.ehBot(outro) and 1.15 or 1)
+			-- bots brigam bastante entre si (para não caírem todos em cima da pessoa)
+			local peso = d * (Bots.ehBot(outro) and 1 or 1.15)
 			if peso < md then
 				melhor, md = outro, peso
 			end
@@ -910,7 +911,7 @@ local function dirigir(cer, dt)
 	else
 		cer.rajada = math.max(0, cer.rajada - dt * 2)
 	end
-	local atirando = mirando and cer.rajada > cer.reacao and (cer.rajada % 2.0) < 1.3
+	local atirando = mirando and cer.rajada > cer.reacao and (cer.rajada % 2.2) < 1.0
 	if atirando ~= cer.atirando then
 		cer.atirando = atirando
 		api.atirar(cer.bot, atirando)
@@ -1967,6 +1968,10 @@ local function dano(m, valor, autor, causa)
 	end
 	if causa ~= "zona" and (m:GetAttribute("Escudo") or 0) > 0 then
 		return
+	end
+	-- bot machucando gente: dano reduzido (as crianças têm que ter chance)
+	if autor and autor ~= m and autor:GetAttribute("Bot") and not m:GetAttribute("Bot") then
+		valor *= Config.BOTS.danoEmGente or 1
 	end
 	if autor and autor ~= m then
 		ultimoGolpe[m] = { autor = autor, causa = causa, t = os.clock() }
