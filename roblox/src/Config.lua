@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R22 · etapa 4 (sons)"
+Config.VERSAO = "R23 · etapa 4 (garagem)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -79,6 +79,9 @@ Config.ZONA = {
 
 -- sílabas espalhadas pela cidade: quem junta todas vira o Boto cor-de-rosa
 Config.SILABAS = { "MO", "CA", "JU", "BA" }
+
+-- a 1ª partida espera a pessoa escolher o carro na garagem (PRONTO); depois de tantos segundos começa mesmo assim
+Config.ESPERA_GARAGEM = 40
 
 -- sons: cada um precisa ser importado no Roblox (Asset Manager) e o número (ID) colado aqui.
 -- Som sem ID simplesmente não toca (o jogo funciona normal).

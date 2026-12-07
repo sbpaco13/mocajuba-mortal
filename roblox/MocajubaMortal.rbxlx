@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R22 · etapa 4 (sons)"
+Config.VERSAO = "R23 · etapa 4 (garagem)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -87,6 +87,9 @@ Config.ZONA = {
 
 -- sílabas espalhadas pela cidade: quem junta todas vira o Boto cor-de-rosa
 Config.SILABAS = { "MO", "CA", "JU", "BA" }
+
+-- a 1ª partida espera a pessoa escolher o carro na garagem (PRONTO); depois de tantos segundos começa mesmo assim
+Config.ESPERA_GARAGEM = 40
 
 -- sons: cada um precisa ser importado no Roblox (Asset Manager) e o número (ID) colado aqui.
 -- Som sem ID simplesmente não toca (o jogo funciona normal).
@@ -1845,6 +1848,7 @@ local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (i
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
 local rSom = remoto("Som")             -- servidor → aparelhos: toque este som (nome, posição, volume)
+local rPronto = remoto("Pronto")       -- jogador → servidor: escolhi o carro na garagem (apertou PRONTO)
 local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
 local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
@@ -3032,6 +3036,44 @@ rPular.OnServerEvent:Connect(function(player)
 	end
 end)
 
+-- quem já apertou PRONTO na garagem (a 1ª partida só começa depois disso, ou depois de um tempo)
+local escolheu = {}
+rPronto.OnServerEvent:Connect(function(player)
+	escolheu[player] = true
+end)
+Players.PlayerRemoving:Connect(function(player)
+	escolheu[player] = nil
+end)
+
+local function esperarGaragem()
+	local t0 = os.clock()
+	local avisados = {}
+	while true do
+		local lista = jogadoresProntos()
+		if #lista == 0 then
+			return
+		end
+		local faltam = {}
+		for _, p in ipairs(lista) do
+			if not escolheu[p] then
+				table.insert(faltam, p)
+			end
+		end
+		if #faltam == 0 or os.clock() - t0 > (Config.ESPERA_GARAGEM or 40) then
+			return
+		end
+		definirEstado("espera")
+		-- quem já escolheu fica sabendo por quem está esperando
+		for _, p in ipairs(lista) do
+			if escolheu[p] and not avisados[p] then
+				avisados[p] = true
+				rAviso:FireClient(p, "QUASE LÁ!", "esperando os outros escolherem o carro")
+			end
+		end
+		task.wait(0.25)
+	end
+end
+
 local function loopRodadas()
 	while not workspace:GetAttribute("MapaPronto") do
 		task.wait(0.5)
@@ -3040,6 +3082,10 @@ local function loopRodadas()
 		while #jogadoresProntos() == 0 do
 			definirEstado("espera")
 			task.wait(1)
+		end
+		esperarGaragem()
+		if #jogadoresProntos() == 0 then
+			continue
 		end
 		local modo = novaRodada()
 		local fimTotal = nil
@@ -4254,6 +4300,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local player = Players.LocalPlayer
 local rEscolher = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("EscolherCarro")
+local rPronto = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("Pronto")   -- avisa o servidor que já escolhi (a partida pode começar)
 local vitrine = ReplicatedStorage:WaitForChild("ModelosCarros")
 
 -- bip ao trocar de carro (o mesmo som "bip" do jogo)
@@ -4466,6 +4513,7 @@ end)
 fechar.Activated:Connect(function()
 	confirmar()
 	painel.Visible = false
+	rPronto:FireServer()
 end)
 
 -- carros girando devagar na vitrine
@@ -4481,8 +4529,8 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- abre sozinha na primeira vez que o jogador entra
-task.delay(2, function()
+-- abre sozinha assim que o jogador entra: primeiro escolhe o carro, depois vem a contagem
+task.delay(0.3, function()
 	painel.Visible = true
 end)
 ]]></string>

@@ -28,6 +28,7 @@ local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (i
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
 local rSom = remoto("Som")             -- servidor → aparelhos: toque este som (nome, posição, volume)
+local rPronto = remoto("Pronto")       -- jogador → servidor: escolhi o carro na garagem (apertou PRONTO)
 local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
 local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
@@ -1215,6 +1216,44 @@ rPular.OnServerEvent:Connect(function(player)
 	end
 end)
 
+-- quem já apertou PRONTO na garagem (a 1ª partida só começa depois disso, ou depois de um tempo)
+local escolheu = {}
+rPronto.OnServerEvent:Connect(function(player)
+	escolheu[player] = true
+end)
+Players.PlayerRemoving:Connect(function(player)
+	escolheu[player] = nil
+end)
+
+local function esperarGaragem()
+	local t0 = os.clock()
+	local avisados = {}
+	while true do
+		local lista = jogadoresProntos()
+		if #lista == 0 then
+			return
+		end
+		local faltam = {}
+		for _, p in ipairs(lista) do
+			if not escolheu[p] then
+				table.insert(faltam, p)
+			end
+		end
+		if #faltam == 0 or os.clock() - t0 > (Config.ESPERA_GARAGEM or 40) then
+			return
+		end
+		definirEstado("espera")
+		-- quem já escolheu fica sabendo por quem está esperando
+		for _, p in ipairs(lista) do
+			if escolheu[p] and not avisados[p] then
+				avisados[p] = true
+				rAviso:FireClient(p, "QUASE LÁ!", "esperando os outros escolherem o carro")
+			end
+		end
+		task.wait(0.25)
+	end
+end
+
 local function loopRodadas()
 	while not workspace:GetAttribute("MapaPronto") do
 		task.wait(0.5)
@@ -1223,6 +1262,10 @@ local function loopRodadas()
 		while #jogadoresProntos() == 0 do
 			definirEstado("espera")
 			task.wait(1)
+		end
+		esperarGaragem()
+		if #jogadoresProntos() == 0 then
+			continue
 		end
 		local modo = novaRodada()
 		local fimTotal = nil

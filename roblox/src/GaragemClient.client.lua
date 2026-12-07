@@ -6,6 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Config"))
 local player = Players.LocalPlayer
 local rEscolher = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("EscolherCarro")
+local rPronto = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("Pronto")   -- avisa o servidor que já escolhi (a partida pode começar)
 local vitrine = ReplicatedStorage:WaitForChild("ModelosCarros")
 
 -- bip ao trocar de carro (o mesmo som "bip" do jogo)
@@ -218,6 +219,7 @@ end)
 fechar.Activated:Connect(function()
 	confirmar()
 	painel.Visible = false
+	rPronto:FireServer()
 end)
 
 -- carros girando devagar na vitrine
@@ -233,7 +235,7 @@ RunService.RenderStepped:Connect(function()
 	end
 end)
 
--- abre sozinha na primeira vez que o jogador entra
-task.delay(2, function()
+-- abre sozinha assim que o jogador entra: primeiro escolhe o carro, depois vem a contagem
+task.delay(0.3, function()
 	painel.Visible = true
 end)
