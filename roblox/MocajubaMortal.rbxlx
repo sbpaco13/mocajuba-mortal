@@ -9,7 +9,7 @@
         <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R18 · etapa 4 (espectador)"
+Config.VERSAO = "R19 · etapa 4 (sons)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -87,6 +87,35 @@ Config.ZONA = {
 
 -- sílabas espalhadas pela cidade: quem junta todas vira o Boto cor-de-rosa
 Config.SILABAS = { "MO", "CA", "JU", "BA" }
+
+-- sons: cada um precisa ser importado no Roblox (Asset Manager) e o número (ID) colado aqui.
+-- Som sem ID simplesmente não toca (o jogo funciona normal).
+Config.SONS = {
+	motor = { id = "102520750484766", vol = 1.0 },
+	motor_eletrico = { id = "96783061780091", vol = 1.0 },
+	pneu = { id = "73175205152843", vol = 1.0 },
+	nitro = { id = "128087930439685", vol = 1.0 },
+	rio = { id = "94697690104755", vol = 1.0 },
+	cigarras = { id = "89584011698530", vol = 1.0 },
+	musica_garagem = { id = "124583697495697", vol = 0.45 },
+	tiro = { id = "106582143838533", vol = 0.28 },
+	ting = { id = "78527379526532", vol = 0.25 },
+	foguete = { id = "125263723622764", vol = 0.5 },
+	explosao = { id = "90495422492681", vol = 1.6 },
+	mina = { id = "136619655159507", vol = 0.25 },
+	bip = { id = "88698009206928", vol = 0.25 },
+	impacto = { id = "130184543426639", vol = 0.93 },
+	lataria = { id = "116225916031481", vol = 0.25 },
+	vidro = { id = "107956855411758", vol = 0.43 },
+	raspao = { id = "89611095749510", vol = 0.25 },
+	agua = { id = "80614162805887", vol = 0.82 },
+	item = { id = "119753168957886", vol = 0.44 },
+	silaba = { id = "121042826236525", vol = 0.53 },
+	fanfarra = { id = "74097899338037", vol = 0.54 },
+	buzina = { id = "135950731956007", vol = 0.3 },
+	contagem = { id = "138378991970192", vol = 0.45 },
+	vai = { id = "87414136147785", vol = 0.55 },
+}
 
 -- bots: completam a sala até TOTAL carros (nível 1 = normal; menor = mais bonzinhos)
 -- danoEmGente: quanto do dano de um bot chega no carro de uma pessoa (0.45 = menos da metade)
@@ -1815,6 +1844,7 @@ local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
+local rSom = remoto("Som")             -- servidor → aparelhos: toque este som (nome, posição, volume)
 local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
 local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
@@ -1986,7 +2016,12 @@ local function dano(m, valor, autor, causa)
 	end
 end
 
+local function som(nome, pos, vol)
+	rSom:FireAllClients(nome, pos, vol)
+end
+
 local function explosao(pos, raioM, valor, autor, causa)
+	som("explosao", pos, math.clamp(raioM / 6.5, 0.6, 1.2))
 	local e = Instance.new("Explosion")
 	e.Position = pos
 	e.BlastRadius = raioM * S * 0.8
@@ -2121,6 +2156,7 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 		return
 	end
 	if tipo == "agua" then
+		som("agua", m.PrimaryPart.Position, 1)
 		dano(m, 9999, nil, a == "lago" and "lago" or "rio")
 		return
 	end
@@ -2141,6 +2177,11 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 		local frente = math.clamp(type(c) == "number" and c or 0, 0, 1)
 		local noOutro = atk * kv * massa * (0.55 + 0.6 * frente) * (esp and 2.3 or 1)
 		local emMim = esp and 0 or atk * kv * massa * 0.18
+		local forca = math.clamp(b / 30, 0.15, 1)
+		som("impacto", m.PrimaryPart.Position, forca)
+		if forca > 0.5 then
+			som("lataria", m.PrimaryPart.Position, 1)
+		end
 		if noOutro > 2.5 then
 			dano(outro, noOutro, m, "batida")
 		end
@@ -2150,6 +2191,7 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 	elseif tipo == "parede" then
 		local dv = math.clamp(a, 0, 60)
 		local valor = dv * suave((dv - 4) / 12)
+		som(valor > 2.5 and "impacto" or "raspao", m.PrimaryPart.Position, math.clamp(dv / 30, 0.15, 1))
 		if valor > 2.5 then
 			dano(m, valor, nil, "batida")
 		end
@@ -2235,10 +2277,12 @@ local function tiroMetralhadora(m)
 	local res = workspace:Raycast(origem, dir * alcance, paramsTiro(m))
 	local fim = res and res.Position or (origem + dir * alcance)
 	rastro(origem, fim, Color3.fromRGB(255, 233, 160), 0.25, 0.06)
+	som("tiro", origem)
 	if res then
 		local alvo = carroDaPeca(res.Instance)
 		if alvo and alvo ~= m then
 			dano(alvo, Config.DANO.bala, m, "metralhadora")
+			som("ting", res.Position)
 		end
 		local faisca = Instance.new("Part")
 		faisca.Anchored, faisca.CanCollide, faisca.CanQuery = true, false, false
@@ -2254,6 +2298,7 @@ end
 
 local function lancarFoguete(m)
 	local ch = m.PrimaryPart
+	som("foguete", ch.Position)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = (cf * CFrame.new(0, 1.8, -(m:GetAttribute("Comprimento") or 14) / 2 - 2)).Position
@@ -2300,6 +2345,7 @@ end
 
 local function soltarMina(m)
 	local ch = m.PrimaryPart
+	som("mina", ch.Position)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * ((m:GetAttribute("Comprimento") or 14) / 2 + 6)
@@ -2691,6 +2737,7 @@ local function aplicarItem(m, tipo)
 	local dono = donoDe(m)
 	if dono then
 		rToast:FireClient(dono, info.icone .. " " .. info.nome)
+		rSom:FireClient(dono, "item")
 	end
 end
 
@@ -2809,6 +2856,7 @@ local function virarBoto(player, m)
 		Carros.efeito(m, string.lower(campo), true)
 	end
 	rAviso:FireClient(player, "MOCAJUBA!", "🐬 Você virou o Boto cor-de-rosa")
+	rSom:FireClient(player, "fanfarra")
 	rFeed:FireAllClients("🐬 " .. player.DisplayName .. " virou o Boto cor-de-rosa!")
 end
 
@@ -2834,6 +2882,7 @@ local function atualizarSilabas()
 						end
 					end
 					rToast:FireClient(player, ("🔤 Sílaba \"%s\" · %d/%d"):format(sl.ch, n, #lista))
+					rSom:FireClient(player, "silaba")
 					if n == #lista then
 						lista.premiado = true
 						virarBoto(player, m)
@@ -2958,6 +3007,7 @@ local function novaRodada()
 	end
 	for _, n in ipairs({ "3", "2", "1" }) do
 		rAviso:FireAllClients(n, modo == "batalha" and subtitulo or "modo treino: chame mais gente para a batalha")
+		rSom:FireAllClients("contagem")
 		task.wait(1)
 	end
 	silabas = {}
@@ -2965,6 +3015,7 @@ local function novaRodada()
 		sortearSilabas(p)
 	end
 	rAviso:FireAllClients("VAI!", "")
+	rSom:FireAllClients("vai")
 	definirEstado("jogo")
 	for p, m in pairs(Carros.lista) do
 		if vivo(m) then
@@ -3035,6 +3086,7 @@ local function loopRodadas()
 					local venc = #vivos == 1 and vivos[1] or nil
 					if venc then
 						rAviso:FireAllClients("🏆 " .. nomeDe(venc) .. " VENCEU!", "nova partida em instantes")
+						rSom:FireAllClients("fanfarra")
 						somarPlacar(donoDe(venc), "Vitórias")
 					else
 						rAviso:FireAllClients("FIM DA PARTIDA", ("sobraram %d carros · nova partida em instantes"):format(#vivos))
@@ -4245,6 +4297,7 @@ abrir.Parent = gui
 
 -- painel com os cartões
 local painel = Instance.new("Frame")
+painel.Name = "Painel"   -- o script de sons olha se está aberto (música da garagem)
 painel.AnchorPoint = Vector2.new(0.5, 0.5)
 painel.Position = UDim2.fromScale(0.5, 0.5)
 painel.Size = UDim2.fromOffset(880, 560)
@@ -5306,9 +5359,306 @@ end)
 ]]></string>
         </Properties>
       </Item>
+      <Item class="LocalScript" referent="15">
+        <Properties>
+          <string name="Name">SomClient</string>
+          <string name="Source"><![CDATA[-- Mocajuba Mortal (Roblox) — sons: motor de cada carro, pneu cantando, nitro, rio, cigarras, efeitos e a música da garagem
+-- Os sons são os mesmos do jogo do navegador. Cada um precisa de um ID em Config.SONS; som sem ID fica mudo.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local SoundService = game:GetService("SoundService")
+local HttpService = game:GetService("HttpService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Config"))
+local M = HttpService:JSONDecode(require(ReplicatedStorage:WaitForChild("MapData")))
+local S = Config.S
+local SONS = Config.SONS or {}
+local player = Players.LocalPlayer
+local rSom = ReplicatedStorage:WaitForChild("Remotos"):WaitForChild("Som")
+
+local ALCANCE = 160 * S   -- até onde se ouve um som (como no navegador)
+
+local function idDe(nome)
+	local s = SONS[nome]
+	if not s or not s.id or s.id == "" or s.id == "0" then
+		return nil
+	end
+	local id = tostring(s.id)
+	if not string.find(id, "rbxassetid://", 1, true) then
+		id = "rbxassetid://" .. id
+	end
+	return id, s.vol or 0.5
+end
+
+local function novoSom(nome, pai, props)
+	local id, vol = idDe(nome)
+	if not id then
+		return nil
+	end
+	local snd = Instance.new("Sound")
+	snd.Name = "Som_" .. nome
+	snd.SoundId = id
+	snd.Volume = vol
+	snd.RollOffMode = Enum.RollOffMode.InverseTapered
+	snd.RollOffMinDistance = 12 * S
+	snd.RollOffMaxDistance = ALCANCE
+	for k, v in pairs(props or {}) do
+		snd[k] = v
+	end
+	snd.Parent = pai
+	return snd
+end
+
+---------------------------------------------------------------- efeitos soltos (tiro, explosão, batida...): tocam num ponto do mapa, ou "na cabeça" quando não têm posição
+local ancora = Instance.new("Part")
+ancora.Name = "SonsLocais"
+ancora.Anchored, ancora.CanCollide, ancora.CanQuery, ancora.CanTouch = true, false, false, false
+ancora.Transparency = 1
+ancora.Size = Vector3.new(1, 1, 1)
+ancora.Position = Vector3.zero
+ancora.Parent = workspace
+
+local function tocar(nome, pos, vol)
+	local id, base = idDe(nome)
+	if not id then
+		return
+	end
+	local pai
+	if typeof(pos) == "Vector3" then
+		local cam = workspace.CurrentCamera
+		if cam and (cam.CFrame.Position - pos).Magnitude > ALCANCE then
+			return   -- longe demais: nem cria
+		end
+		local a = Instance.new("Attachment")
+		a.WorldPosition = pos
+		a.Parent = ancora
+		pai = a
+	else
+		pai = SoundService
+	end
+	local snd = Instance.new("Sound")
+	snd.SoundId = id
+	snd.Volume = base * (vol or 1)
+	snd.PlaybackSpeed = 0.94 + math.random() * 0.12   -- um pouquinho diferente a cada vez
+	snd.RollOffMode = Enum.RollOffMode.InverseTapered
+	snd.RollOffMinDistance = 12 * S
+	snd.RollOffMaxDistance = ALCANCE
+	snd.Parent = pai
+	snd:Play()
+	snd.Ended:Once(function()
+		if pai ~= SoundService then
+			pai:Destroy()
+		else
+			snd:Destroy()
+		end
+	end)
+	task.delay(6, function()   -- segurança: se o som não carregar, some mesmo assim
+		if pai.Parent and pai ~= SoundService then
+			pai:Destroy()
+		elseif snd.Parent then
+			snd:Destroy()
+		end
+	end)
+end
+rSom.OnClientEvent:Connect(tocar)
+
+---------------------------------------------------------------- motores (um por carro perto da câmera), pneu e nitro
+local PITCH = { compacto = 1.08, mono = 1, suv = 0.86, jipe = 0.8, kwid = 1.14 }
+local motores = {}   -- [modelo] = { som, nitro, velAnt }
+
+local function motorDe(m)
+	local e = motores[m]
+	if e then
+		return e
+	end
+	local ch = m.PrimaryPart
+	if not ch then
+		return nil
+	end
+	local eletrico = m:GetAttribute("Tipo") == "eletrico"
+	e = {
+		eletrico = eletrico,
+		som = novoSom(eletrico and "motor_eletrico" or "motor", ch, { Looped = true, Volume = 0 }),
+		nitro = novoSom("nitro", ch, { Looped = true, Volume = 0 }),
+		pm = PITCH[m:GetAttribute("Tipo") or ""] or 1,
+		velAnt = 0,
+		acel = 0,
+	}
+	if e.som then
+		e.som.TimePosition = math.random() * 4
+		e.som:Play()
+	end
+	if e.nitro then
+		e.nitro:Play()
+	end
+	motores[m] = e
+	return e
+end
+
+local function pararMotor(m)
+	local e = motores[m]
+	if e then
+		if e.som then
+			e.som:Destroy()
+		end
+		if e.nitro then
+			e.nitro:Destroy()
+		end
+		motores[m] = nil
+	end
+end
+
+-- giro do motor com marchas (o mesmo cálculo do navegador): devolve a velocidade de reprodução e o volume
+local function giro(sp, acel, eletrico, pm)
+	if eletrico then
+		return (70 + sp * 5) / 70, 0.35 + math.min(1, sp / 40) * 0.45
+	end
+	local MARCHA = 9
+	local marcha = math.min(4, math.floor(sp / MARCHA))
+	local frac = (sp - marcha * MARCHA) / MARCHA
+	local rpm = marcha == 0 and 850 + frac * 4700 or 2400 + frac * 3400
+	rpm += acel * (sp < 2 and 1500 or 250)
+	rpm = math.min(6600, rpm)
+	local vel = (0.62 + (rpm - 850) / 5750 * 1.4) * pm
+	local vol = 0.45 + acel * 0.3 + math.min(1, sp / 40) * 0.2
+	return vel, vol
+end
+
+local pneu = novoSom("pneu", SoundService, { Looped = true, Volume = 0 })
+if pneu then
+	pneu:Play()
+end
+
+---------------------------------------------------------------- ambiente: rio (perto da margem) e cigarras
+local SH = M.sh
+local function margemX(z)
+	if z <= SH[1][2] then
+		return SH[1][1]
+	end
+	for i = 2, #SH do
+		if z <= SH[i][2] then
+			local a, b = SH[i - 1], SH[i]
+			local dz = b[2] - a[2]
+			return a[1] + (b[1] - a[1]) * (z - a[2]) / (dz ~= 0 and dz or 1)
+		end
+	end
+	return SH[#SH][1]
+end
+local rio = novoSom("rio", SoundService, { Looped = true, Volume = 0 })
+local cigarras = novoSom("cigarras", SoundService, { Looped = true, Volume = 0 })
+local musica = novoSom("musica_garagem", SoundService, { Looped = true, Volume = 0 })
+for _, s in ipairs({ rio, cigarras }) do
+	if s then
+		s:Play()
+	end
+end
+local VOL_RIO = (SONS.rio and SONS.rio.vol) or 1
+local VOL_CIG = (SONS.cigarras and SONS.cigarras.vol) or 1
+local VOL_MUS = (SONS.musica_garagem and SONS.musica_garagem.vol) or 0.45
+
+local function aproximar(atual, alvo, dt, vel)
+	return atual + (alvo - atual) * math.min(1, dt * vel)
+end
+
+local function garagemAberta()
+	local g = player:FindFirstChild("PlayerGui")
+	local gar = g and g:FindFirstChild("Garagem")
+	local p = gar and gar:FindFirstChild("Painel", true)
+	return p ~= nil and p.Visible
+end
+
+RunService.RenderStepped:Connect(function(dt)
+	local cam = workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	local camPos = cam.CFrame.Position
+	local estado = workspace:GetAttribute("Estado")
+	local emJogo = estado == "contagem" or estado == "jogo" or estado == "fim"
+	local foco = cam.CameraSubject
+	local focoModelo = foco and foco:FindFirstAncestorWhichIsA("Model")
+
+	-- motores: só dos carros vivos perto da câmera
+	local pasta = workspace:FindFirstChild("Carros")
+	local vistos = {}
+	for _, m in ipairs(pasta and pasta:GetChildren() or {}) do
+		local ch = m.PrimaryPart
+		if ch and emJogo and not m:GetAttribute("Morto") and (ch.Position - camPos).Magnitude < ALCANCE then
+			local e = motorDe(m)
+			if e then
+				vistos[m] = true
+				local v = ch.AssemblyLinearVelocity
+				local sp = Vector3.new(v.X, 0, v.Z).Magnitude / S   -- m/s
+				-- acelerador: do meu carro eu sei; dos outros, deduzo pelo ganho de velocidade
+				local acel
+				local banco = m:FindFirstChild("Banco")
+				if banco and banco:IsA("VehicleSeat") and banco.Occupant and banco.Occupant.Parent == player.Character then
+					acel = math.abs(banco.ThrottleFloat)
+				else
+					acel = (sp > e.velAnt + 0.02) and 1 or 0
+				end
+				e.acel = aproximar(e.acel, acel, dt, 6)
+				e.velAnt = sp
+				local vel, vol = giro(sp, e.acel, e.eletrico, e.pm)
+				if e.som then
+					e.som.PlaybackSpeed = aproximar(e.som.PlaybackSpeed, vel, dt, 10)
+					local base = SONS[e.eletrico and "motor_eletrico" or "motor"].vol or 1
+					-- o carro que estou seguindo fica mais alto que os outros
+					e.som.Volume = base * vol * (m == focoModelo and 1 or 0.7)
+				end
+				if e.nitro then
+					local alvoN = (m:GetAttribute("Nitro") or 0) > 0 and (SONS.nitro.vol or 1) * 0.6 or 0
+					e.nitro.Volume = aproximar(e.nitro.Volume, alvoN, dt, 8)
+				end
+			end
+		end
+	end
+	for m in pairs(motores) do
+		if not vistos[m] then
+			pararMotor(m)
+		end
+	end
+
+	-- pneu cantando: derrapagem lateral do carro que estou seguindo
+	if pneu then
+		local alvoP = 0
+		if emJogo and focoModelo and focoModelo.PrimaryPart and not focoModelo:GetAttribute("Morto") then
+			local ch = focoModelo.PrimaryPart
+			local lateral = math.abs(ch.AssemblyLinearVelocity:Dot(ch.CFrame.RightVector)) / S
+			alvoP = math.clamp((lateral - 3) / 8, 0, 1) * (SONS.pneu.vol or 1) * 0.5
+		end
+		pneu.Volume = aproximar(pneu.Volume, alvoP, dt, 10)
+	end
+
+	-- rio: mais alto perto da margem
+	if rio then
+		local x, z = camPos.X / S, camPos.Z / S
+		local d = math.max(0, x - margemX(z))
+		rio.Volume = aproximar(rio.Volume, VOL_RIO * 0.35 * math.clamp(1 - d / 120, 0, 1), dt, 2)
+	end
+	if cigarras then
+		cigarras.Volume = aproximar(cigarras.Volume, VOL_CIG * 0.08, dt, 1)
+	end
+
+	-- música: com a garagem aberta ou entre partidas
+	if musica then
+		local tocarMus = garagemAberta() or estado == "espera" or estado == "fim"
+		local alvoM = tocarMus and VOL_MUS or 0
+		musica.Volume = aproximar(musica.Volume, alvoM, dt, tocarMus and 1.5 or 3)
+		if alvoM > 0 and not musica.IsPlaying then
+			musica:Play()
+		elseif alvoM == 0 and musica.IsPlaying and musica.Volume < 0.01 then
+			musica:Pause()
+		end
+	end
+end)
+]]></string>
+        </Properties>
+      </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="15">
+  <Item class="Workspace" referent="16">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>

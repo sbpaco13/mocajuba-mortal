@@ -27,6 +27,7 @@ local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
+local rSom = remoto("Som")             -- servidor → aparelhos: toque este som (nome, posição, volume)
 local rPular = remoto("Pular")         -- jogador (já destruído) → servidor: pular para a próxima partida
 local pedidoPular = false
 local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
@@ -198,7 +199,12 @@ local function dano(m, valor, autor, causa)
 	end
 end
 
+local function som(nome, pos, vol)
+	rSom:FireAllClients(nome, pos, vol)
+end
+
 local function explosao(pos, raioM, valor, autor, causa)
+	som("explosao", pos, math.clamp(raioM / 6.5, 0.6, 1.2))
 	local e = Instance.new("Explosion")
 	e.Position = pos
 	e.BlastRadius = raioM * S * 0.8
@@ -333,6 +339,7 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 		return
 	end
 	if tipo == "agua" then
+		som("agua", m.PrimaryPart.Position, 1)
 		dano(m, 9999, nil, a == "lago" and "lago" or "rio")
 		return
 	end
@@ -353,6 +360,11 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 		local frente = math.clamp(type(c) == "number" and c or 0, 0, 1)
 		local noOutro = atk * kv * massa * (0.55 + 0.6 * frente) * (esp and 2.3 or 1)
 		local emMim = esp and 0 or atk * kv * massa * 0.18
+		local forca = math.clamp(b / 30, 0.15, 1)
+		som("impacto", m.PrimaryPart.Position, forca)
+		if forca > 0.5 then
+			som("lataria", m.PrimaryPart.Position, 1)
+		end
 		if noOutro > 2.5 then
 			dano(outro, noOutro, m, "batida")
 		end
@@ -362,6 +374,7 @@ local function processarBatida(m, id, tipo, a, b, c, outro)
 	elseif tipo == "parede" then
 		local dv = math.clamp(a, 0, 60)
 		local valor = dv * suave((dv - 4) / 12)
+		som(valor > 2.5 and "impacto" or "raspao", m.PrimaryPart.Position, math.clamp(dv / 30, 0.15, 1))
 		if valor > 2.5 then
 			dano(m, valor, nil, "batida")
 		end
@@ -447,10 +460,12 @@ local function tiroMetralhadora(m)
 	local res = workspace:Raycast(origem, dir * alcance, paramsTiro(m))
 	local fim = res and res.Position or (origem + dir * alcance)
 	rastro(origem, fim, Color3.fromRGB(255, 233, 160), 0.25, 0.06)
+	som("tiro", origem)
 	if res then
 		local alvo = carroDaPeca(res.Instance)
 		if alvo and alvo ~= m then
 			dano(alvo, Config.DANO.bala, m, "metralhadora")
+			som("ting", res.Position)
 		end
 		local faisca = Instance.new("Part")
 		faisca.Anchored, faisca.CanCollide, faisca.CanQuery = true, false, false
@@ -466,6 +481,7 @@ end
 
 local function lancarFoguete(m)
 	local ch = m.PrimaryPart
+	som("foguete", ch.Position)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = (cf * CFrame.new(0, 1.8, -(m:GetAttribute("Comprimento") or 14) / 2 - 2)).Position
@@ -512,6 +528,7 @@ end
 
 local function soltarMina(m)
 	local ch = m.PrimaryPart
+	som("mina", ch.Position)
 	local cf = ch.CFrame
 	local look = Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z).Unit
 	local pos = Vector3.new(ch.Position.X, 0.55, ch.Position.Z) - look * ((m:GetAttribute("Comprimento") or 14) / 2 + 6)
@@ -903,6 +920,7 @@ local function aplicarItem(m, tipo)
 	local dono = donoDe(m)
 	if dono then
 		rToast:FireClient(dono, info.icone .. " " .. info.nome)
+		rSom:FireClient(dono, "item")
 	end
 end
 
@@ -1021,6 +1039,7 @@ local function virarBoto(player, m)
 		Carros.efeito(m, string.lower(campo), true)
 	end
 	rAviso:FireClient(player, "MOCAJUBA!", "🐬 Você virou o Boto cor-de-rosa")
+	rSom:FireClient(player, "fanfarra")
 	rFeed:FireAllClients("🐬 " .. player.DisplayName .. " virou o Boto cor-de-rosa!")
 end
 
@@ -1046,6 +1065,7 @@ local function atualizarSilabas()
 						end
 					end
 					rToast:FireClient(player, ("🔤 Sílaba \"%s\" · %d/%d"):format(sl.ch, n, #lista))
+					rSom:FireClient(player, "silaba")
 					if n == #lista then
 						lista.premiado = true
 						virarBoto(player, m)
@@ -1170,6 +1190,7 @@ local function novaRodada()
 	end
 	for _, n in ipairs({ "3", "2", "1" }) do
 		rAviso:FireAllClients(n, modo == "batalha" and subtitulo or "modo treino: chame mais gente para a batalha")
+		rSom:FireAllClients("contagem")
 		task.wait(1)
 	end
 	silabas = {}
@@ -1177,6 +1198,7 @@ local function novaRodada()
 		sortearSilabas(p)
 	end
 	rAviso:FireAllClients("VAI!", "")
+	rSom:FireAllClients("vai")
 	definirEstado("jogo")
 	for p, m in pairs(Carros.lista) do
 		if vivo(m) then
@@ -1247,6 +1269,7 @@ local function loopRodadas()
 					local venc = #vivos == 1 and vivos[1] or nil
 					if venc then
 						rAviso:FireAllClients("🏆 " .. nomeDe(venc) .. " VENCEU!", "nova partida em instantes")
+						rSom:FireAllClients("fanfarra")
 						somarPlacar(donoDe(venc), "Vitórias")
 					else
 						rAviso:FireAllClients("FIM DA PARTIDA", ("sobraram %d carros · nova partida em instantes"):format(#vivos))

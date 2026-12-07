@@ -50,6 +50,9 @@
         },
         "SilabasClient": {
           "$path": "src/SilabasClient.client.lua"
+        },
+        "SomClient": {
+          "$path": "src/SomClient.client.lua"
         }
       }
     }

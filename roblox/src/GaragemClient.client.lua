@@ -49,6 +49,7 @@ abrir.Parent = gui
 
 -- painel com os cartões
 local painel = Instance.new("Frame")
+painel.Name = "Painel"   -- o script de sons olha se está aberto (música da garagem)
 painel.AnchorPoint = Vector2.new(0.5, 0.5)
 painel.Position = UDim2.fromScale(0.5, 0.5)
 painel.Size = UDim2.fromOffset(880, 560)

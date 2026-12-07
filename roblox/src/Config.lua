@@ -1,7 +1,7 @@
 -- Mocajuba Mortal (Roblox) — configurações compartilhadas entre servidor e jogadores
 local Config = {}
 
-Config.VERSAO = "R18 · etapa 4 (espectador)"
+Config.VERSAO = "R19 · etapa 4 (sons)"
 
 -- 1 metro do jogo original = S studs no Roblox
 Config.S = 3.5
@@ -79,6 +79,35 @@ Config.ZONA = {
 
 -- sílabas espalhadas pela cidade: quem junta todas vira o Boto cor-de-rosa
 Config.SILABAS = { "MO", "CA", "JU", "BA" }
+
+-- sons: cada um precisa ser importado no Roblox (Asset Manager) e o número (ID) colado aqui.
+-- Som sem ID simplesmente não toca (o jogo funciona normal).
+Config.SONS = {
+	motor = { id = "102520750484766", vol = 1.0 },
+	motor_eletrico = { id = "96783061780091", vol = 1.0 },
+	pneu = { id = "73175205152843", vol = 1.0 },
+	nitro = { id = "128087930439685", vol = 1.0 },
+	rio = { id = "94697690104755", vol = 1.0 },
+	cigarras = { id = "89584011698530", vol = 1.0 },
+	musica_garagem = { id = "124583697495697", vol = 0.45 },
+	tiro = { id = "106582143838533", vol = 0.28 },
+	ting = { id = "78527379526532", vol = 0.25 },
+	foguete = { id = "125263723622764", vol = 0.5 },
+	explosao = { id = "90495422492681", vol = 1.6 },
+	mina = { id = "136619655159507", vol = 0.25 },
+	bip = { id = "88698009206928", vol = 0.25 },
+	impacto = { id = "130184543426639", vol = 0.93 },
+	lataria = { id = "116225916031481", vol = 0.25 },
+	vidro = { id = "107956855411758", vol = 0.43 },
+	raspao = { id = "89611095749510", vol = 0.25 },
+	agua = { id = "80614162805887", vol = 0.82 },
+	item = { id = "119753168957886", vol = 0.44 },
+	silaba = { id = "121042826236525", vol = 0.53 },
+	fanfarra = { id = "74097899338037", vol = 0.54 },
+	buzina = { id = "135950731956007", vol = 0.3 },
+	contagem = { id = "138378991970192", vol = 0.45 },
+	vai = { id = "87414136147785", vol = 0.55 },
+}
 
 -- bots: completam a sala até TOTAL carros (nível 1 = normal; menor = mais bonzinhos)
 -- danoEmGente: quanto do dano de um bot chega no carro de uma pessoa (0.45 = menos da metade)
