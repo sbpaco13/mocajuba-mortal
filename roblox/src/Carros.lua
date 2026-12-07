@@ -336,10 +336,14 @@ function Carros.de(player)
 	return nil
 end
 
+local avatarVisivel   -- definida mais abaixo (Boto)
 function Carros.remover(player)
 	local m = carros[player]
 	if m then
 		carros[player] = nil
+		if m:GetAttribute("Boto") then
+			avatarVisivel(player, true)
+		end
 		m:Destroy()
 	end
 end
@@ -628,6 +632,136 @@ function Carros.efeito(modelo, tipo, ligado)
 			fogo.Parent = cano
 		end
 	end
+end
+
+---------------------------------------------------------------- Boto cor-de-rosa: quem junta MO·CA·JU·BA vira um boto de verdade sobre rodas (com chapéu panamá)
+local ROSA = Color3.fromRGB(255, 143, 199)
+local BARRIGA = Color3.fromRGB(255, 208, 230)
+local OLHO = Color3.fromRGB(26, 16, 22)
+
+-- some o avatar do jogador (quem dirige agora é o boto); volta quando o carro é removido
+function avatarVisivel(player, visivel)
+	local ch = (typeof(player) == "Instance" and player:IsA("Player")) and (player :: Player).Character
+	if not ch then
+		return
+	end
+	for _, d in ipairs(ch:GetDescendants()) do
+		if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+			if not visivel then
+				if d:GetAttribute("TranspOrig") == nil then
+					d:SetAttribute("TranspOrig", d.Transparency)
+				end
+				d.Transparency = 1
+			elseif d:GetAttribute("TranspOrig") ~= nil then
+				d.Transparency = d:GetAttribute("TranspOrig")
+				d:SetAttribute("TranspOrig", nil)
+			end
+		elseif d:IsA("Decal") then
+			if not visivel then
+				if d:GetAttribute("TranspOrig") == nil then
+					d:SetAttribute("TranspOrig", d.Transparency)
+				end
+				d.Transparency = 1
+			elseif d:GetAttribute("TranspOrig") ~= nil then
+				d.Transparency = d:GetAttribute("TranspOrig")
+				d:SetAttribute("TranspOrig", nil)
+			end
+		end
+	end
+end
+
+function Carros.virarBoto(modelo, player)
+	if modelo:GetAttribute("Boto") or not modelo.PrimaryPart then
+		return
+	end
+	modelo:SetAttribute("Boto", true)
+	local chassi = modelo.PrimaryPart
+	-- some a carroceria (ficam as rodas)
+	for _, d in ipairs(modelo:GetDescendants()) do
+		if d:IsA("BasePart") and d ~= chassi and not d:IsDescendantOf(modelo:FindFirstChild("Rodas")) and not d:IsA("VehicleSeat") then
+			d.Transparency = 1
+		elseif d:IsA("SurfaceGui") then
+			d.Enabled = false
+		elseif d:IsA("SpotLight") or d:IsA("PointLight") then
+			d.Enabled = false
+		end
+	end
+	local Lm = (modelo:GetAttribute("Comprimento") or 14) / S
+	local Wm = (modelo:GetAttribute("Largura") or 6.4) / S
+	local wr = (modelo:GetAttribute("RaioRoda") or 1.2) / S
+	local grupo = Instance.new("Model")
+	grupo.Name = "Boto"
+	grupo.Parent = modelo
+	-- medidas em metros (frente do carro = -Z); y medido do chão
+	local chaoY = -ALTURA_CHASSI
+	local function b(nome, tam, x, y, z, cor, forma, giro)
+		local p = Instance.new("Part")
+		p.Name = nome
+		p.Size = tam * S
+		p.CFrame = chassi.CFrame * CFrame.new(x * S, chaoY + y * S, z * S) * (giro or CFrame.new())
+		p.Color = cor
+		p.Material = Enum.Material.SmoothPlastic
+		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		p.Massless, p.CanCollide, p.CanQuery, p.CanTouch = true, false, false, false
+		if forma == "elipse" then
+			local mesh = Instance.new("SpecialMesh")
+			mesh.MeshType = Enum.MeshType.Sphere
+			mesh.Parent = p
+		elseif forma == "cilindro" then
+			p.Shape = Enum.PartType.Cylinder
+		elseif forma == "cunha" then
+			local w = Instance.new("WedgePart")
+			w.Name, w.Size, w.CFrame, w.Color, w.Material = p.Name, p.Size, p.CFrame, p.Color, p.Material
+			w.Massless, w.CanCollide, w.CanQuery, w.CanTouch = true, false, false, false
+			p:Destroy()
+			p = w
+		end
+		p.Parent = grupo
+		solda(chassi, p)
+		return p
+	end
+	local r = math.min(0.85, Wm * 0.46)          -- raio do corpo
+	local len = Lm + 0.3
+	local cy = wr + 0.5                           -- altura do meio do corpo
+	local zF = -len / 2                           -- ponta da frente
+	-- corpo: mais gordo na frente, afinando para a cauda; barriga clara por baixo
+	b("Corpo", Vector3.new(2 * r, 1.64 * r, len * 0.74), 0, cy, -len * 0.08, ROSA, "elipse")
+	b("Lombo", Vector3.new(1.35 * r, 1.15 * r, len * 0.62), 0, cy + 0.06, len * 0.2, ROSA, "elipse")
+	b("Barriga", Vector3.new(1.84 * r, 1.3 * r, len * 0.66), 0, cy - 0.24 * r, -len * 0.06, BARRIGA, "elipse")
+	-- testa redonda (melão), bico e olhos
+	local zCab = zF + 0.55
+	b("Testa", Vector3.new(1.45 * r, 1.3 * r, 1.6 * r), 0, cy + 0.12, zCab, ROSA, "elipse")
+	b("Bico", Vector3.new(0.36, 0.3, 1.1), 0, cy - 0.1, zF - 0.05, ROSA, "elipse")
+	b("BicoBaixo", Vector3.new(0.3, 0.2, 0.95), 0, cy - 0.22, zF + 0.02, BARRIGA, "elipse")
+	for _, sx in ipairs({ -1, 1 }) do
+		b("Olho", Vector3.new(0.17, 0.17, 0.17), sx * r * 0.66, cy + 0.06, zCab - 0.12, OLHO, "elipse")
+		b("Brilho", Vector3.new(0.06, 0.06, 0.06), sx * r * 0.7, cy + 0.1, zCab - 0.17, Color3.new(1, 1, 1), "elipse")
+		-- sorriso: risquinho escuro do bico subindo para a bochecha
+		b("Sorriso", Vector3.new(0.04, 0.04, 0.5), sx * 0.17, cy - 0.15, zF + 0.3, OLHO, nil, CFrame.Angles(math.rad(-12), sx * math.rad(-8), 0))
+		-- nadadeiras do peito
+		b("Nadadeira", Vector3.new(0.9, 0.08, 0.5), sx * (r * 0.95 + 0.25), cy - 0.25, zF + 1.25, ROSA, "elipse", CFrame.Angles(0, sx * math.rad(25), sx * math.rad(-25)))
+	end
+	-- barbatana das costas (baixa e comprida)
+	b("Barbatana", Vector3.new(0.12, 0.5, 1.0), 0, cy + r * 0.78 + 0.2, len * 0.1, ROSA, "cunha")
+	-- cauda: talo e as duas pontas abertas na horizontal
+	b("Talo", Vector3.new(0.45, 0.4, 0.8), 0, cy + 0.08, len / 2 - 0.1, ROSA, "elipse")
+	for _, sx in ipairs({ -1, 1 }) do
+		b("Cauda", Vector3.new(0.9, 0.08, 0.45), sx * 0.42, cy + 0.1, len / 2 + 0.25, ROSA, "elipse", CFrame.Angles(0, sx * math.rad(-32), 0))
+	end
+	-- chapéu panamá branco com fita preta
+	local hY = cy + 0.12 + 1.3 * r / 2 - 0.08
+	local palha, fita = Color3.fromRGB(246, 243, 234), Color3.fromRGB(27, 27, 27)
+	local deitado = CFrame.Angles(0, 0, math.rad(90)) * CFrame.Angles(0, 0, 0)
+	local inclina = CFrame.Angles(math.rad(-8), 0, math.rad(4))
+	b("Aba", Vector3.new(0.05, 1.45, 1.35), 0, hY, zCab + 0.05, palha, "cilindro", inclina * deitado)
+	b("Copa", Vector3.new(0.42, 0.84, 0.76), 0, hY + 0.22, zCab + 0.05, palha, "cilindro", inclina * deitado)
+	b("Fita", Vector3.new(0.11, 0.87, 0.79), 0, hY + 0.08, zCab + 0.05, fita, "cilindro", inclina * deitado)
+	b("Topo", Vector3.new(0.74, 0.2, 0.68), 0, hY + 0.43, zCab + 0.05, palha, "elipse", inclina)
+	avatarVisivel(player, false)
+end
+
+function Carros.avatarVisivel(player, visivel)
+	avatarVisivel(player, visivel)
 end
 
 return Carros

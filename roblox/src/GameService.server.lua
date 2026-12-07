@@ -27,6 +27,7 @@ local rAviso = remoto("Aviso")         -- servidor → jogador(es): aviso grande
 local rToast = remoto("Toast")         -- servidor → jogador: aviso pequeno (item pegado)
 local rEmpurrao = remoto("Empurrao")   -- servidor → dono do carro: empurrão de explosão
 local rEscolher = remoto("EscolherCarro")   -- jogador → servidor: carro escolhido na garagem
+local rSilabas = remoto("Silabas")     -- servidor → jogador: onde estão as sílabas MO·CA·JU·BA dele
 pastaRemotos.Parent = ReplicatedStorage
 
 local zona = Instance.new("Folder")
@@ -955,6 +956,102 @@ local function atualizarTempos(dt)
 	end
 end
 
+---------------------------------------------------------------- sílabas MO·CA·JU·BA: cada pessoa tem as suas, espalhadas pelas ruas. Juntou as 4, vira o Boto cor-de-rosa
+local silabas = {}   -- [player] = { premiado = bool, { x, z, ch, ok }... }
+-- manda para o aparelho só a lista (tabela mista não passa pelo RemoteEvent)
+local function enviarSilabas(player, lista)
+	local copia = {}
+	for i, sl in ipairs(lista) do
+		copia[i] = { x = sl.x, z = sl.z, ch = sl.ch, ok = sl.ok }
+	end
+	rSilabas:FireClient(player, copia)
+end
+local function sortearSilabas(player)
+	local m = Carros.de(player)
+	if not m or not m.PrimaryPart then
+		return
+	end
+	local p = m.PrimaryPart.Position
+	local px, pz = p.X / S, p.Z / S
+	local cand = {}
+	for _, n in ipairs(Bots.nos) do
+		-- em rua, dentro da área que ainda vai estar segura, longe do carro
+		local dz = Z.prox > 0 and math.sqrt((n.x - Z.x) ^ 2 + (n.z - Z.z) ^ 2) < Z.prox * 0.9 or dentroZona(n.x, n.z, 30)
+		if n.ok and dz and math.sqrt((n.x - px) ^ 2 + (n.z - pz) ^ 2) > 40 then
+			table.insert(cand, n)
+		end
+	end
+	for i = #cand, 2, -1 do
+		local j = math.random(1, i)
+		cand[i], cand[j] = cand[j], cand[i]
+	end
+	local lista = { premiado = false }
+	for _, n in ipairs(cand) do
+		local longe = true
+		for _, o in ipairs(lista) do
+			if math.sqrt((o.x - n.x) ^ 2 + (o.z - n.z) ^ 2) < 90 then
+				longe = false
+				break
+			end
+		end
+		if longe then
+			table.insert(lista, { x = n.x, z = n.z, ch = Config.SILABAS[#lista + 1], ok = false })
+			if #lista == #Config.SILABAS then
+				break
+			end
+		end
+	end
+	silabas[player] = lista
+	enviarSilabas(player, lista)
+end
+
+local function virarBoto(player, m)
+	Carros.virarBoto(m, player)
+	m:SetAttribute("Vida", m:GetAttribute("VidaMax"))
+	m:SetAttribute("Conserto", os.clock())
+	for _, campo in ipairs({ "Nitro", "Espinhos" }) do
+		m:SetAttribute(campo, 12)
+		Carros.efeito(m, string.lower(campo), true)
+	end
+	rAviso:FireClient(player, "MOCAJUBA!", "🐬 Você virou o Boto cor-de-rosa")
+	rFeed:FireAllClients("🐬 " .. player.DisplayName .. " virou o Boto cor-de-rosa!")
+end
+
+local function atualizarSilabas()
+	if estado() ~= "jogo" then
+		return
+	end
+	for player, lista in pairs(silabas) do
+		local m = Carros.de(player)
+		if not player.Parent then
+			silabas[player] = nil
+		elseif vivo(m) and not lista.premiado then
+			local p = m.PrimaryPart.Position
+			local pegou = false
+			for _, sl in ipairs(lista) do
+				if not sl.ok and chao(p - Vector3.new(sl.x * S, 0, sl.z * S)).Magnitude < 3.6 * S then
+					sl.ok = true
+					pegou = true
+					local n = 0
+					for _, o in ipairs(lista) do
+						if o.ok then
+							n += 1
+						end
+					end
+					rToast:FireClient(player, ("🔤 Sílaba \"%s\" · %d/%d"):format(sl.ch, n, #lista))
+					if n == #lista then
+						lista.premiado = true
+						virarBoto(player, m)
+					end
+				end
+			end
+			if pegou then
+				enviarSilabas(player, lista)
+			end
+		end
+	end
+end
+
 ---------------------------------------------------------------- bots: o que eles podem pedir ao jogo
 Bots.configurar({
 	dano = dano,
@@ -988,6 +1085,7 @@ RunService.Heartbeat:Connect(function(dt)
 	atualizarArmas(dt)
 	atualizarItens(dt)
 	atualizarTempos(dt)
+	atualizarSilabas()
 	if Z.ativa then
 		if estado() == "jogo" then
 			Z.t += dt
@@ -1036,6 +1134,8 @@ local function novaRodada()
 		Carros.remover(p)
 	end
 	Bots.limpar()
+	silabas = {}
+	rSilabas:FireAllClients({})
 	limparArmas()
 	ultimoGolpe = {}
 	segurando = {}
@@ -1064,6 +1164,10 @@ local function novaRodada()
 	for _, n in ipairs({ "3", "2", "1" }) do
 		rAviso:FireAllClients(n, modo == "batalha" and subtitulo or "modo treino: chame mais gente para a batalha")
 		task.wait(1)
+	end
+	silabas = {}
+	for _, p in ipairs(lista) do
+		sortearSilabas(p)
 	end
 	rAviso:FireAllClients("VAI!", "")
 	definirEstado("jogo")

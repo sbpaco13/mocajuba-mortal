@@ -626,6 +626,16 @@ RunService.RenderStepped:Connect(function()
 				f.Position = UDim2.fromOffset(base.X / S * ESC, base.Z / S * ESC)
 			end
 		end
+		-- sílabas MO·CA·JU·BA (só as minhas, criadas neste aparelho)
+		local silR = workspace:FindFirstChild("SilabasLocais")
+		for _, sl in ipairs(silR and silR:GetChildren() or {}) do
+			local x, z = sl:GetAttribute("X"), sl:GetAttribute("Z")
+			if x and z then
+				n += 1
+				local f = marca(n, Color3.fromRGB(255, 122, 192), 8)
+				f.Position = UDim2.fromOffset(x * ESC, z * ESC)
+			end
+		end
 		for i = n + 1, #marcas do
 			marcas[i].Visible = false
 		end

@@ -47,6 +47,9 @@
         },
         "GaragemClient": {
           "$path": "src/GaragemClient.client.lua"
+        },
+        "SilabasClient": {
+          "$path": "src/SilabasClient.client.lua"
         }
       }
     }
