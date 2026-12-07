@@ -380,9 +380,25 @@ local function parede(x0, z0, x1, z1)
 		peca("Part", "Limites", Vector3.new(4, 60 * S, L / n * S), CFrame.lookAt(p, p + Vector3.new(x1 - x0, 0, z1 - z0)), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, { Transparency = 1, CastShadow = false })
 	end
 end
-parede(margemX(b.z0) - 60, b.z0, b.x1, b.z0)
-parede(b.x1, b.z0, b.x1, b.z1)
-parede(margemX(b.z1) - 60, b.z1, b.x1, b.z1)
+-- as paredes ficam além da última rua/casa (antes cortavam ruas que passam da borda: "parede invisível" no meio da rua)
+local lx1, lz0, lz1 = b.x1, b.z0, b.z1
+for _, r in ipairs(M.roads) do
+	local pts = r[4]
+	for k = 1, #pts / 2 do
+		lx1 = math.max(lx1, pts[2 * k - 1])
+		lz0 = math.min(lz0, pts[2 * k])
+		lz1 = math.max(lz1, pts[2 * k])
+	end
+end
+for _, h in ipairs(M.houses) do
+	lx1 = math.max(lx1, h[1])
+	lz0 = math.min(lz0, h[2])
+	lz1 = math.max(lz1, h[2])
+end
+lx1, lz0, lz1 = lx1 + 40, lz0 - 40, lz1 + 40
+parede(margemX(lz0) - 60, lz0, lx1, lz0)
+parede(lx1, lz0, lx1, lz1)
+parede(margemX(lz1) - 60, lz1, lx1, lz1)
 
 raiz.Parent = workspace
 workspace:SetAttribute("MapaPronto", true)
